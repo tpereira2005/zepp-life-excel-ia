@@ -9,6 +9,8 @@ Fases com contas certas, a fase atual no Painel e correção de casos em que se 
 - Uma **observação que começa por `=`** era gravada como fórmula e desaparecia na atualização seguinte. Passa a ser sempre texto, tal como os nomes e objetivos das fases. Uma fórmula sem resultado guardado numa célula editável é recusada com explicação, em vez de lida como vazia.
 - **Excel editado durante a atualização:** se o livro mudar entre a leitura das medidas e a substituição, a atualização pára e a versão do utilizador fica intacta.
 - Uma falha ao **arrumar o histórico** já não desfaz uma atualização concluída.
+- **Pedido ao leitor** sempre em UTF-8 sem BOM. Com a consola em UTF-8 o leitor recusava-o ("Pedido invalido"); na codificação habitual, uma palavra-passe com acentos chegava estragada e era rejeitada.
+- Se a Xiaomi pedir uma **verificação** e não houver ninguém para a concluir (`-SemPausa`), ou se nada tiver sido copiado, a mensagem diz o que fazer.
 - A **sessão nova** é guardada logo que a leitura corre bem, mesmo que a descarga seja depois recusada.
 
 **Fases**
@@ -35,7 +37,7 @@ Fases com contas certas, a fase atual no Painel e correção de casos em que se 
 - Reduzido ao que é usado: de cerca de 3700 para 700 linhas. Saíram as ligações a outros serviços e as funções que alteravam ou apagavam pesagens.
 - Go 1.26; compilação reproduzível, com o SHA-256 confirmado pelo CI face ao publicado no repositório. O atualizador avisa se o executável não for esse.
 
-**Testes:** 71 pytest (15 novos) e 20 cenários do atualizador (5 novos), com um teste para cada defeito acima e para as perguntas interativas. `atualizador.Tests.ps1 -Parte 1|2` permite correr as duas metades ao mesmo tempo.
+**Testes:** 71 pytest (15 novos) e 22 cenários do atualizador (7 novos), com um teste para cada defeito acima e para as perguntas interativas. `atualizador.Tests.ps1 -Parte 1|2` permite correr as duas metades ao mesmo tempo.
 
 ## 2.2.0 — 2026-11-11
 

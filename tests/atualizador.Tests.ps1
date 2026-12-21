@@ -2,7 +2,7 @@
   Testes do atualizador com um leitor Zepp falso e pastas temporárias.
   Nunca usa a pasta privada real nem os dados reais. Executar com:
     powershell -NoProfile -ExecutionPolicy Bypass -File tests\atualizador.Tests.ps1
-  -Parte 1 (cenários 1–9) e -Parte 2 (10–20) usam pastas independentes: podem correr ao mesmo tempo.
+  -Parte 1 (cenários 1–9) e -Parte 2 (10–22) usam pastas independentes: podem correr ao mesmo tempo.
 #>
 param([ValidateSet(0, 1, 2)][int]$Parte = 0)
 $ErrorActionPreference = 'Stop'
@@ -42,6 +42,7 @@ try {
     # Leitor falso: ignora o pedido em stdin e devolve a resposta preparada.
     Set-Content -LiteralPath (Join-Path $t 'leitor.cmd') -Value "@type `"%~dp0resposta.json`"`r`n@exit /b 0" -Encoding ASCII
     $interativo = @'
+if ($env:ZEPP_TESTE_UTF8) { [Console]::InputEncoding = [Text.Encoding]::UTF8 }      # com BOM
 $global:filaRespostas = New-Object Collections.Queue
 foreach ($r in [IO.File]::ReadAllLines('{T}\respostas.txt')) { $global:filaRespostas.Enqueue($r) }
 function global:Read-Host([string]$Prompt, [switch]$AsSecureString) {
@@ -213,7 +214,33 @@ exit $LASTEXITCODE
         Confirmar (-not ($r.Texto -match 'senha-ficticia')) 'a palavra-passe não aparece na saída'
     }
 
-    Write-Host '18. Excel editado durante a atualização'
+    Write-Host '18. O pedido chega ao leitor em UTF-8, sem BOM, com os acentos certos'
+    # Leitor que valida os bytes recebidos (dá erro com BOM ou com outra codificação) antes de responder.
+    [IO.File]::WriteAllText((Join-Path $t 'leitor.py'), @'
+import json, sys
+pedido = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+if pedido != {"Account": "teste@example.invalid", "Password": "ficticia-\u00e7\u00e3\u20ac"}:
+    sys.exit("pedido diferente do esperado")
+sys.stdout.write(open(sys.argv[1], encoding="utf-8").read())
+'@)
+    Set-Content -LiteralPath (Join-Path $t 'leitor.cmd') -Encoding ASCII -Value "@`"$python`" `"%~dp0leitor.py`" `"%~dp0resposta.json`""
+    Remove-Item (Join-Path $t 'leitor.cmd.sha256') -Force
+    foreach ($utf8 in @('', '1')) {
+        foreach ($f in @('conta.clixml', 'sessao.clixml')) { Remove-Item (Join-Path $privado $f) -Force -ErrorAction SilentlyContinue }
+        $env:ZEPP_TESTE_UTF8 = $utf8
+        try { $r = Atualizar-Interativo @('teste@example.invalid', 'ficticia-çã€', 'n', '') } finally { $env:ZEPP_TESTE_UTF8 = $null }
+        Confirmar ($r.Codigo -eq 0) ('consola ' + $(if ($utf8) { 'em UTF-8' } else { 'com a codificação do sistema' }))
+    }
+
+    Write-Host '19. Verificação Xiaomi sem ninguém para a concluir'
+    Set-Content -LiteralPath (Join-Path $t 'leitor.cmd') -Encoding ASCII -Value "@echo XIAOMI_VERIFICATION_URL=https://account.xiaomi.com/teste 1>&2`r`n@exit /b 1"
+    Remove-Item (Join-Path $t 'leitor.cmd.sha256') -Force
+    ConvertTo-SecureString '{"Account":"teste@example.invalid","Password":"senha-ficticia"}' -AsPlainText -Force |
+        Export-Clixml -LiteralPath (Join-Path $privado 'conta.clixml')
+    $r = Atualizar @()
+    Confirmar ($r.Codigo -eq 1 -and $r.Texto -match 'pede uma verifica') 'explica o que fazer e não abre o navegador'
+
+    Write-Host '20. Excel editado durante a atualização'
     # Python falso: gera normalmente e, no fim, simula o utilizador a guardar outra versão do livro.
     Copy-Item $livro (Join-Path $t 'editado.xlsx') -Force
     [IO.File]::AppendAllText((Join-Path $t 'editado.xlsx'), 'edicao')
@@ -223,13 +250,13 @@ exit $LASTEXITCODE
     Confirmar ((Hash $livro) -eq (Hash (Join-Path $t 'editado.xlsx'))) 'a versão do utilizador fica intacta'
     Copy-Item (Join-Path $t 'bom.xlsx') $livro -Force
 
-    Write-Host '19. Falha ao arrumar o histórico'
+    Write-Host '21. Falha ao arrumar o histórico'
     $antes = Hash $livro
     $r = Atualizar @('-SoExcel', '-ManterHistoricoDias', '2000000000')     # data impossível: a arrumação falha
     Confirmar ($r.Codigo -eq 0 -and $r.Texto -match 'arrumar o hist') 'avisa mas não desfaz a atualização'
     Confirmar ((Hash $livro) -ne $antes) 'o Excel novo fica no lugar'
 
-    Write-Host '20. Esquecer conta'
+    Write-Host '22. Esquecer conta'
     $r = Atualizar @('-EsquecerConta')
     Confirmar ($r.Codigo -eq 0 -and -not (Test-Path (Join-Path $privado 'sessao.clixml'))) 'remove a sessão guardada'
     }

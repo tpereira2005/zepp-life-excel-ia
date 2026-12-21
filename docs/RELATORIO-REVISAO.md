@@ -136,8 +136,8 @@ Nova revisão completa. Como ainda não havia pesagens das fases mais recentes, 
 | # | Problema | Correção | Teste |
 |---|---|---|---|
 | 1 | Observação que começa por `=` gravada como fórmula e perdida na atualização seguinte | `estilos.texto` para todo o texto do utilizador; fórmula sem resultado recusada | `test_observacoes_sobrevivem_tal_como_estao`, `test_formula_sem_resultado_guardado_e_recusada` |
-| 2 | Edições feitas no Excel durante a atualização eram substituídas | Hash do livro ao ler e antes de substituir | cenário 18 |
-| 3 | Falha ao arrumar o histórico desfazia uma atualização concluída | Arrumação isolada, com aviso | cenário 19 |
+| 2 | Edições feitas no Excel durante a atualização eram substituídas | Hash do livro ao ler e antes de substituir | cenário 20 |
+| 3 | Falha ao arrumar o histórico desfazia uma atualização concluída | Arrumação isolada, com aviso | cenário 21 |
 | 4 | As variações das fases não somavam a variação total | Fases contínuas (`resumos.fases`) | `test_as_variacoes_das_fases_somam_a_variacao_total` |
 | 5 | Fases curtas subestimadas e sem kg/semana | Regressão de todas as leituras da fase, mínimo 8 em 10 dias | `test_fase_curta_tem_ritmo_e_nao_mistura_a_anterior` |
 | 6 | Ritmo recente misturava fases | Limitado ao início da fase da última leitura | idem |
@@ -145,6 +145,7 @@ Nova revisão completa. Como ainda não havia pesagens das fases mais recentes, 
 | 8 | `config.json` com BOM falhava; erros em inglês; chaves erradas ignoradas | `config._ler_json`, `_avisar_desconhecidas` | `tests/test_config.py` |
 | 9 | Sessão nova perdida se a descarga fosse recusada | Guardada logo após a leitura | cenário 16 |
 | 10 | O hash do leitor não era comparável com o do CI (compilações diferentes); cerca de 3000 linhas não usadas, incluindo funções para apagar pesagens | Compilação reproduzível com hash no repositório; leitor reduzido | testes Go; passo *Confirmar o hash publicado* do CI |
+| 11 | Pedido ao leitor escrito com a codificação da consola: BOM em UTF-8 (recusado), acentos estragados em CP850. Encontrado na primeira descarga real com esta versão | UTF-8 sem BOM, bytes escritos diretamente (`Invoke-Leitor`) | cenário 18 |
 
 **Como foi testado**
 

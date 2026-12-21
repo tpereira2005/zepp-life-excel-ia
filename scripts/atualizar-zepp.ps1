@@ -78,22 +78,33 @@ function Invoke-Leitor($pedido) {
     $info.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
     $processo = New-Object Diagnostics.Process
     $processo.StartInfo = $info
+    # O .NET escreve no stdin com a codificação da consola: em UTF-8 acrescenta um BOM que o leitor recusa, e
+    # em CP850 estraga os acentos da palavra-passe. Usar UTF-8 sem BOM ao arrancar e enviar os bytes diretamente.
+    $codificacaoEntrada = $null
+    try { $codificacaoEntrada = [Console]::InputEncoding; [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
     try {
         [void]$processo.Start()
         $saida = $processo.StandardOutput.ReadToEndAsync()
         $erro = $processo.StandardError.ReadToEndAsync()
         # Os segredos seguem por stdin; nunca por argumentos, ficheiros ou registos.
-        $processo.StandardInput.WriteLine(($pedido | ConvertTo-Json -Compress))
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes(($pedido | ConvertTo-Json -Compress) + "`n")
+        $processo.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $processo.StandardInput.BaseStream.Flush()
+        [Array]::Clear($bytes, 0, $bytes.Length)
         $processo.StandardInput.Close()
         if (-not $processo.WaitForExit(300000)) { $processo.Kill(); throw 'A Zepp demorou demasiado a responder. Tente mais tarde.' }
         return @{ Codigo = $processo.ExitCode; Saida = $saida.Result; Erro = $erro.Result }
-    } finally { $processo.Dispose() }
+    } finally {
+        $processo.Dispose()
+        if ($null -ne $codificacaoEntrada) { try { [Console]::InputEncoding = $codificacaoEntrada } catch { } }
+    }
 }
 function Concluir-Verificacao($res) {
     $m = [regex]::Match($res.Erro, 'XIAOMI_VERIFICATION_URL=(https://\S+)')
     if (-not $m.Success) { return $res }
     $uri = [uri]$m.Groups[1].Value
     if ($uri.Host -ne 'account.xiaomi.com') { throw 'Endereço de verificação inesperado.' }
+    if ($SemPausa) { throw 'A Xiaomi pede uma verificação no navegador. Execute ATUALIZAR-EXCEL.cmd e siga as instruções.' }
     $html = Join-Path $stage 'verificacao.html'
     $codificado = [Net.WebUtility]::HtmlEncode($uri.AbsoluteUri)
     [IO.File]::WriteAllText($html, '<meta charset="utf-8"><a id="go" href="' + $codificado + '">Continuar na Xiaomi</a><script>document.getElementById("go").click()</script>', [Text.UTF8Encoding]::new($false))
@@ -103,7 +114,9 @@ function Concluir-Verificacao($res) {
     Write-Host 'Conclua a verificação Xiaomi no navegador.' -ForegroundColor Yellow
     Write-Host 'Na página final (mesmo com erro 404), copie o endereço com Ctrl+L e Ctrl+C.'
     [void](Read-Host 'Regresse aqui e prima Enter')
-    $regresso = [uri](Get-Clipboard -Raw).Trim()
+    $copiado = "$(Get-Clipboard -Raw)".Trim()
+    if ($copiado -notmatch '^https://') { throw 'Não há nenhum endereço copiado. Repita e, na página final, copie o endereço completo com Ctrl+L e Ctrl+C.' }
+    $regresso = [uri]$copiado
     if ($regresso.Scheme -ne 'https' -or $regresso.Host -ne 'api-mifit-cn.huami.com') { throw 'O endereço copiado não corresponde ao regresso da Xiaomi.' }
     $codigo = [regex]::Match($regresso.Query, '(?:^|[?&])code=([^&]+)')
     if (-not $codigo.Success) { throw 'Falta o código de autorização no endereço copiado.' }
