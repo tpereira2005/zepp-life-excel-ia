@@ -35,6 +35,7 @@ type Weight struct {
 
 	User   string `json:"User,omitempty"`
 	Source string `json:"Source,omitempty"`
+
 	ProfileID *int64 `json:"ProfileID,omitempty"` // Zepp member endpoint; -1 is the account owner.
 
 	// unknown data
@@ -42,26 +43,4 @@ type Weight struct {
 
 	// other
 	//WHR float32 // Waist-to-Hip Ratio (WHR)
-}
-
-func Equal(w1, w2 *Weight) bool {
-	return w1.Weight == w2.Weight &&
-		w1.BMI == w2.BMI &&
-		w1.BodyFat == w2.BodyFat &&
-		w1.BodyWater == w2.BodyWater &&
-		w1.BoneMass == w2.BoneMass &&
-		w1.MetabolicAge == w2.MetabolicAge &&
-		w1.MuscleMass == w2.MuscleMass &&
-		w1.PhysiqueRating == w2.PhysiqueRating &&
-		w1.ProteinMass == w2.ProteinMass &&
-		w1.ProteinRatio == w2.ProteinRatio &&
-		w1.VisceralFat == w2.VisceralFat &&
-		w1.BasalMetabolism == w2.BasalMetabolism &&
-		w1.BodyScore == w2.BodyScore &&
-		w1.HeartRate == w2.HeartRate &&
-		w1.Height == w2.Height &&
-		w1.SkeletalMuscleMass == w2.SkeletalMuscleMass &&
-		w1.StandBodyWeight == w2.StandBodyWeight &&
-		w1.Impedance == w2.Impedance &&
-		w1.EncryptImpedance == w2.EncryptImpedance
 }

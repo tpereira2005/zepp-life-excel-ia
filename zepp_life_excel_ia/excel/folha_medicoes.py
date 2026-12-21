@@ -52,6 +52,9 @@ def construir(ws, calc: Calculos, inicio_txt: str, atualizado: str, esperados: l
     data, peso, gordura = LETRA["Data/hora"], LETRA[POR_CAMPO["Weight"].coluna], LETRA[POR_CAMPO["BodyFat"].coluna]
     gorda, magra = LETRA[POR_CAMPO["massa_gorda"].coluna], LETRA[POR_CAMPO["massa_magra"].coluna]
     datas = f"${data}${PRIMEIRA}:${data}${ultima}"
+    # O ritmo recente não mistura fases: só conta leituras a partir do início da fase da última leitura.
+    i = calc.inicio_ritmo
+    na_fase = lambda r: f",${data}{r}>=DATE({i.year},{i.month},{i.day})" if i else ""
     for r, (lt, moveis, dias) in enumerate(zip(leituras, calc.moveis, calc.dias_ritmo, strict=True), start=PRIMEIRA):
         ws[f"{data}{r}"] = lt.local
         for campo in COLUNAS_MEDICOES:
@@ -66,7 +69,7 @@ def construir(ws, calc: Calculos, inicio_txt: str, atualizado: str, esperados: l
             ws[f"{destino}{r}"] = (f"=AVERAGEIFS(${origem}${PRIMEIRA}:${origem}${ultima},"
                                    f"{datas},{estilos.depois_de(f'${data}{r}-7')},{datas},{estilos.ate(f'${data}{r}')})")
             esperados.append(Esperado(NOME, f"{destino}{r}", moveis[m.campo], m.coluna))
-        ws[f"{LETRA[DIAS_RITMO]}{r}"] = (f'=IF(${data}{r}>MAX({datas})-{RITMO_DIAS}+{estilos.MEIO_SEGUNDO},'
+        ws[f"{LETRA[DIAS_RITMO]}{r}"] = (f'=IF(AND(${data}{r}>MAX({datas})-{RITMO_DIAS}+{estilos.MEIO_SEGUNDO}{na_fase(r)}),'
                                          f'${data}{r}-MAX({datas}),"")')
         esperados.append(Esperado(NOME, f"{LETRA[DIAS_RITMO]}{r}", dias, DIAS_RITMO))
         ws[f"{LETRA['Dia']}{r}"] = f"=INT({data}{r})"

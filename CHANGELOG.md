@@ -1,5 +1,42 @@
 # Registo de alterações
 
+## 2.3.0 — 2026-12-21
+
+Fases com contas certas, a fase atual no Painel e correção de casos em que se perdiam dados. Sem fases em `config.json`, nenhum valor do Excel ou do JSON muda.
+
+**Perda de dados corrigida**
+
+- Uma **observação que começa por `=`** era gravada como fórmula e desaparecia na atualização seguinte. Passa a ser sempre texto, tal como os nomes e objetivos das fases. Uma fórmula sem resultado guardado numa célula editável é recusada com explicação, em vez de lida como vazia.
+- **Excel editado durante a atualização:** se o livro mudar entre a leitura das medidas e a substituição, a atualização pára e a versão do utilizador fica intacta.
+- Uma falha ao **arrumar o histórico** já não desfaz uma atualização concluída.
+- A **sessão nova** é guardada logo que a leitura corre bem, mesmo que a descarga seja depois recusada.
+
+**Fases**
+
+- Cada fase **parte de onde a anterior acabou** (média de 7 dias na última leitura antes da fase), por isso as variações das fases **somam a variação total**. Antes partia da média dos seus primeiros 7 dias, e o que mudava na passagem não contava em lado nenhum. O mesmo para a cintura.
+- **kg/semana** é o declive da regressão linear de todas as leituras da fase, a partir de 8 leituras em 10 dias (antes: só em fases com 21 dias ou mais).
+- Estado da fase (*Concluída*, *Em curso*, *Prevista*); as previstas aparecem sem datas de fim nem valores. O fim de uma fase concluída é a véspera da seguinte, mesmo que faltem leituras.
+- A variação da gordura está identificada em pontos percentuais.
+
+**Painel**
+
+- Nova fila quando há fases: *Fase atual*, *Peso*, *Massa gorda* e *Massa magra nesta fase*.
+- *Ritmo recente* não mistura fases: usa os últimos 28 dias, sem recuar além do início da fase da última leitura. O mínimo passa a 8 leituras em 10 dias (antes 14).
+- O gráfico do peso marca o início de cada fase com o nome.
+
+**Configuração**
+
+- `config.json` aceita BOM; erros de escrita indicados com linha e coluna, em português; aviso para chaves desconhecidas, com sugestão.
+
+**JSON:** esquema 2.2.0 e compacto 1.1.0. Novos: `contexto.fase_atual`, `fases[].estado`, `convencoes.fases`. `fases[].fim` e `dias` podem ser `null` (fase prevista) e as médias iniciais das fases têm a nova definição.
+
+**Leitor Zepp**
+
+- Reduzido ao que é usado: de cerca de 3700 para 700 linhas. Saíram as ligações a outros serviços e as funções que alteravam ou apagavam pesagens.
+- Go 1.26; compilação reproduzível, com o SHA-256 confirmado pelo CI face ao publicado no repositório. O atualizador avisa se o executável não for esse.
+
+**Testes:** 71 pytest (15 novos) e 20 cenários do atualizador (5 novos), com um teste para cada defeito acima e para as perguntas interativas. `atualizador.Tests.ps1 -Parte 1|2` permite correr as duas metades ao mesmo tempo.
+
 ## 2.2.0 — 2026-11-11
 
 Indicadores que mostram a fase atual (e não só a comparação com o início), JSON compacto para IA e mais proteção dos dados. Os valores que já existiam no Excel e no JSON não mudaram (confirmado valor a valor com dados reais, fictícios e mudança de hora), com uma exceção deliberada: o **ritmo recente**.

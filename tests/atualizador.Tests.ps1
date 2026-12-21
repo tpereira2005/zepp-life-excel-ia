@@ -2,7 +2,9 @@
   Testes do atualizador com um leitor Zepp falso e pastas temporárias.
   Nunca usa a pasta privada real nem os dados reais. Executar com:
     powershell -NoProfile -ExecutionPolicy Bypass -File tests\atualizador.Tests.ps1
+  -Parte 1 (cenários 1–9) e -Parte 2 (10–20) usam pastas independentes: podem correr ao mesmo tempo.
 #>
+param([ValidateSet(0, 1, 2)][int]$Parte = 0)
 $ErrorActionPreference = 'Stop'
 $raiz = Split-Path $PSScriptRoot -Parent
 $python = Join-Path $raiz '.venv\Scripts\python.exe'
@@ -25,12 +27,34 @@ function Atualizar([string[]]$extra) {
         -PastaDados $dados -PastaResultados $resultados -PastaPrivada $privado -Leitor (Join-Path $t 'leitor.cmd') -Config (Join-Path $t 'config.json') @extra 2>&1
     return @{ Codigo = $LASTEXITCODE; Texto = ($saida | Out-String) }
 }
+# Como Atualizar, mas em modo interativo. O Read-Host lê da consola (não de stdin), por isso é substituído por
+# uma função que devolve as respostas por ordem; sem respostas que cheguem, falha em vez de ficar à espera.
+function Atualizar-Interativo([string[]]$respostas) {
+    [IO.File]::WriteAllLines((Join-Path $t 'respostas.txt'), $respostas)
+    $ErrorActionPreference = 'Continue'      # stderr do processo filho é texto a verificar, não um erro do teste
+    $saida = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $t 'interativo.ps1') 2>&1
+    return @{ Codigo = $LASTEXITCODE; Texto = ($saida | Out-String) }
+}
 function Hash([string]$caminho) { (Get-FileHash -LiteralPath $caminho -Algorithm SHA256).Hash }
 
 try {
     & $python -c "import sys; sys.path.insert(0, r'$raiz'); from pathlib import Path; from zepp_life_excel_ia import sintetico; sintetico.criar_projeto(Path(r'$t'))"
     # Leitor falso: ignora o pedido em stdin e devolve a resposta preparada.
     Set-Content -LiteralPath (Join-Path $t 'leitor.cmd') -Value "@type `"%~dp0resposta.json`"`r`n@exit /b 0" -Encoding ASCII
+    $interativo = @'
+$global:filaRespostas = New-Object Collections.Queue
+foreach ($r in [IO.File]::ReadAllLines('{T}\respostas.txt')) { $global:filaRespostas.Enqueue($r) }
+function global:Read-Host([string]$Prompt, [switch]$AsSecureString) {
+    Write-Host "PERGUNTA: $Prompt"
+    if ($global:filaRespostas.Count -eq 0) { throw 'Pergunta sem resposta preparada.' }
+    $resposta = [string]$global:filaRespostas.Dequeue()
+    if ($AsSecureString) { return (ConvertTo-SecureString $resposta -AsPlainText -Force) }
+    return $resposta
+}
+& '{S}' -SemExcelReal -Hoje 2026-05-10 -PastaDados '{T}\dados' -PastaResultados '{T}\resultados' -PastaPrivada '{T}\credenciais' -Leitor '{T}\leitor.cmd' -Config '{T}\config.json'
+exit $LASTEXITCODE
+'@
+    [IO.File]::WriteAllText((Join-Path $t 'interativo.ps1'), $interativo.Replace('{T}', $t).Replace('{S}', $script), [Text.UTF8Encoding]::new($true))
     # Sessão fictícia guardada com DPAPI na pasta privada DE TESTE (nunca na real).
     [void](New-Item -ItemType Directory -Path $privado)
     ConvertTo-SecureString 'utilizador:sessao-ficticia' -AsPlainText -Force | Export-Clixml -LiteralPath (Join-Path $privado 'sessao.clixml')
@@ -39,6 +63,7 @@ try {
     $resumo = Join-Path $resultados 'dados-zepp-life-ia-resumo.json'
     $copiaManuais = Join-Path $dados 'medidas-manuais.csv'
 
+    if ($Parte -ne 2) {
     Write-Host '1. Primeira atualização'
     Resposta 100
     $r = Atualizar @()
@@ -107,6 +132,9 @@ try {
     Confirmar ($r.Codigo -eq 1 -and $r.Texto -match 'foram repostos') 'falha e avisa que repôs os ficheiros'
     Confirmar ((Hash $livro) -eq $antes) 'o Excel volta a ser o anterior'
 
+    }
+    if ($Parte -ne 1) {
+    if ($Parte -eq 2) { Resposta 110; [void](Atualizar @()) }
     Write-Host '10. Excel apagado: medidas manuais repostas a partir da cópia CSV'
     Copy-Item $livro (Join-Path $t 'bom.xlsx') -Force
     $linhas = @(Get-Content $copiaManuais -Encoding UTF8)
@@ -156,9 +184,55 @@ try {
     $r = Atualizar @('-EsquecerPalavraPasse')
     Confirmar ($r.Codigo -eq 0 -and -not (Test-Path (Join-Path $privado 'conta.clixml')) -and (Test-Path (Join-Path $privado 'sessao.clixml'))) 'remove a conta e mantém a sessão'
 
-    Write-Host '15. Esquecer conta'
+    Write-Host '15. Pesagens em falta: pergunta interativa'
+    # De novo o leitor que aceita a sessão guardada.
+    Set-Content -LiteralPath (Join-Path $t 'leitor.cmd') -Value "@type `"%~dp0resposta.json`"`r`n@exit /b 0" -Encoding ASCII
+    Remove-Item (Join-Path $t 'leitor.cmd.sha256') -Force
+    Resposta 112 2
+    $antes = Hash $livro
+    $r = Atualizar-Interativo @('sim', '')
+    Confirmar ($r.Codigo -eq 1 -and $r.Texto -match 'perdeu 2 pesagem' -and (Hash $livro) -eq $antes) 'só a palavra SIM, em maiúsculas, aceita'
+    $r = Atualizar-Interativo @('SIM', '')
+    Confirmar ($r.Codigo -eq 0 -and (Hash $livro) -ne $antes) 'com SIM remove as pesagens e atualiza'
+
+    Write-Host '16. Descarga recusada não perde a sessão nova'
+    ConvertTo-SecureString '{"Account":"teste@example.invalid","Password":"senha-ficticia"}' -AsPlainText -Force |
+        Export-Clixml -LiteralPath (Join-Path $privado 'conta.clixml')
+    Remove-Item (Join-Path $privado 'sessao.clixml') -Force
+    Resposta 112 9
+    $r = Atualizar @()
+    Confirmar ($r.Codigo -eq 1 -and (Test-Path (Join-Path $privado 'sessao.clixml'))) 'a sessão fica guardada apesar da recusa'
+
+    Write-Host '17. Início de sessão interativo'
+    Resposta 113
+    foreach ($caso in @(@('n', $false), @('s', $true))) {
+        foreach ($f in @('conta.clixml', 'sessao.clixml')) { Remove-Item (Join-Path $privado $f) -Force -ErrorAction SilentlyContinue }
+        $r = Atualizar-Interativo @('teste@example.invalid', 'senha-ficticia', 'talvez', $caso[0], '')
+        Confirmar ($r.Codigo -eq 0 -and (Test-Path (Join-Path $privado 'sessao.clixml'))) "resposta '$($caso[0])': entra e guarda a sessão"
+        Confirmar ((Test-Path (Join-Path $privado 'conta.clixml')) -eq $caso[1]) "resposta '$($caso[0])': palavra-passe guardada = $($caso[1])"
+        Confirmar (-not ($r.Texto -match 'senha-ficticia')) 'a palavra-passe não aparece na saída'
+    }
+
+    Write-Host '18. Excel editado durante a atualização'
+    # Python falso: gera normalmente e, no fim, simula o utilizador a guardar outra versão do livro.
+    Copy-Item $livro (Join-Path $t 'editado.xlsx') -Force
+    [IO.File]::AppendAllText((Join-Path $t 'editado.xlsx'), 'edicao')
+    Set-Content -LiteralPath (Join-Path $t 'python.cmd') -Encoding ASCII -Value "@echo off`r`n`"$python`" %*`r`nif errorlevel 1 exit /b 1`r`ncopy /y `"%~dp0editado.xlsx`" `"$livro`" >nul"
+    $r = Atualizar @('-SoExcel', '-Python', (Join-Path $t 'python.cmd'))
+    Confirmar ($r.Codigo -eq 1 -and $r.Texto -match 'foi alterado durante') 'recusa substituir e explica'
+    Confirmar ((Hash $livro) -eq (Hash (Join-Path $t 'editado.xlsx'))) 'a versão do utilizador fica intacta'
+    Copy-Item (Join-Path $t 'bom.xlsx') $livro -Force
+
+    Write-Host '19. Falha ao arrumar o histórico'
+    $antes = Hash $livro
+    $r = Atualizar @('-SoExcel', '-ManterHistoricoDias', '2000000000')     # data impossível: a arrumação falha
+    Confirmar ($r.Codigo -eq 0 -and $r.Texto -match 'arrumar o hist') 'avisa mas não desfaz a atualização'
+    Confirmar ((Hash $livro) -ne $antes) 'o Excel novo fica no lugar'
+
+    Write-Host '20. Esquecer conta'
     $r = Atualizar @('-EsquecerConta')
     Confirmar ($r.Codigo -eq 0 -and -not (Test-Path (Join-Path $privado 'sessao.clixml'))) 'remove a sessão guardada'
+    }
 } finally {
     if (Test-Path -LiteralPath $t) { Remove-Item -LiteralPath $t -Recurse -Force }
 }

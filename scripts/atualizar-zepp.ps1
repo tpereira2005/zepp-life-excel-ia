@@ -143,6 +143,7 @@ function Invoke-Python([string[]]$argumentos, [string]$registo, [string]$falha, 
 # O executável do leitor recebe a palavra-passe: confirmar que é o mesmo da primeira utilização.
 # O hash fica em <leitor>.sha256; se o leitor for substituído de propósito, apaga-se esse ficheiro.
 function Confirmar-Leitor {
+    $publicado = Join-Path $raiz 'leitor\zepp-reader.exe.sha256'
     $hash = (Get-FileHash -LiteralPath $Leitor -Algorithm SHA256).Hash.ToLowerInvariant()
     $registado = $Leitor + '.sha256'
     if (Test-Path -LiteralPath $registado) {
@@ -153,8 +154,19 @@ function Confirmar-Leitor {
         }
     } else {
         [IO.File]::WriteAllText($registado, $hash + "`r`n", [Text.UTF8Encoding]::new($false))
-        Write-Host "Leitor Zepp registado (SHA-256 $hash). Compare com o valor publicado: docs/INSTALACAO.md."
+        Write-Host "Leitor Zepp registado (SHA-256 $hash)."
     }
+    if (Test-Path -LiteralPath $publicado) {
+        $oficial = ((Get-Content -LiteralPath $publicado -TotalCount 1) -split '\s+')[0].Trim().ToLowerInvariant()
+        if ($oficial -ne $hash) {
+            Write-Host 'Aviso: o leitor não é o compilado pelo CI a partir deste repositório. Para o trocar: docs/INSTALACAO.md.' -ForegroundColor Yellow
+        }
+    }
+}
+function Get-HashOuVazio([string]$caminho) {
+    if (-not (Test-Path -LiteralPath $caminho)) { return '' }
+    try { return (Get-FileHash -LiteralPath $caminho -Algorithm SHA256).Hash }
+    catch { throw 'O Excel foi aberto durante a atualização. Nada foi substituído. Guarde, feche o Excel e repita.' }
 }
 # Mantém todas as cópias dos últimos $dias dias; das anteriores, só a mais recente de cada mês.
 function Limpar-Historico([string]$pasta, [int]$dias) {
@@ -247,6 +259,13 @@ try {
                 ' Os dados anteriores foram preservados. Se mudou a palavra-passe, execute ESQUECER-CONTA.cmd.')
         }
         $resposta = $resultado.Saida | ConvertFrom-Json
+        # Guardar já a sessão: é válida mesmo que a descarga venha a ser recusada mais abaixo.
+        Guardar-Privado (ConvertTo-SecureString -String $resposta.token -AsPlainText -Force) $sessaoPath
+        if ($null -ne $credencial -and $guardarSenha) {
+            $pacote = @{ Account = $credencial.UserName; Password = $credencial.GetNetworkCredential().Password } | ConvertTo-Json -Compress
+            Guardar-Privado (ConvertTo-SecureString $pacote -AsPlainText -Force) $contaPath
+            $pacote = $null
+        }
         $dados = @($resposta.weights)
         [IO.File]::WriteAllText($novoJson, (ConvertTo-Json -InputObject $dados -Depth 10), [Text.UTF8Encoding]::new($false))
         # Vazia, inválida, com duplicados ou com pesagens anteriores em falta (por instante UTC) -> recusada.
@@ -266,12 +285,6 @@ try {
             Invoke-Python ($validar + '--permitir-remocoes') (Join-Path $stage 'validacao-2.log') 'Exportação recusada:'
         }
         $dados | Export-Csv -LiteralPath $novoCsv -NoTypeInformation -Encoding UTF8 -Delimiter ';'
-        Guardar-Privado (ConvertTo-SecureString -String $resposta.token -AsPlainText -Force) $sessaoPath
-        if ($null -ne $credencial -and $guardarSenha) {
-            $pacote = @{ Account = $credencial.UserName; Password = $credencial.GetNetworkCredential().Password } | ConvertTo-Json -Compress
-            Guardar-Privado (ConvertTo-SecureString $pacote -AsPlainText -Force) $contaPath
-            $pacote = $null
-        }
         Write-Host "Exportação recebida: $($dados.Count) pesagens." -ForegroundColor Cyan
     } else {
         if (-not (Test-Path -LiteralPath $exportJson)) { throw 'Ainda não existe exportação local. Execute ATUALIZAR-EXCEL.cmd.' }
@@ -279,6 +292,8 @@ try {
     }
 
     Write-Host 'A gerar o Excel e o JSON e a preservar as medidas manuais...' -ForegroundColor Cyan
+    # As medidas manuais são lidas daqui: se o livro mudar até à substituição, essas edições perdiam-se.
+    $hashLivroLido = Get-HashOuVazio $livroPath
     $argumentos = @('gerar', '--origem', $novoJson, '--existente', $livroPath, '--excel', $novoLivro,
         '--json', $novoIa, '--config', $Config, '--json-resumo', $novoResumo,
         '--copia-manuais', $copiaManuaisPath, '--guardar-copia-manuais', $novaCopiaManuais)
@@ -291,6 +306,9 @@ try {
     $ia = Get-Content -LiteralPath $novoIa -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($ia.metadados.sha256_excel -ne (Get-FileHash -LiteralPath $novoLivro -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'O Excel e o JSON não correspondem (hash diferente).' }
 
+    if ((Get-HashOuVazio $livroPath) -ne $hashLivroLido) {
+        throw 'O Excel foi alterado durante a atualização. Nada foi substituído e as suas alterações estão intactas. Feche o Excel e repita.'
+    }
     $pares = @(@($novoLivro, $livroPath), @($novoIa, $iaPath), @($novoResumo, $resumoPath), @($novaCopiaManuais, $copiaManuaisPath))
     if (-not $SoExcel) { $pares = @(@($novoJson, $exportJson), @($novoCsv, $exportCsv)) + $pares }
     $copias = Join-Path $PastaDados ('historico\' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss-fff'))
@@ -303,7 +321,9 @@ try {
     }
     if (@(Get-ChildItem -LiteralPath $copias).Count -eq 0) { [IO.Directory]::Delete($copias) }
     $sucesso = $true
-    Limpar-Historico (Join-Path $PastaDados 'historico') $ManterHistoricoDias
+    # A atualização já está feita: um problema na arrumação do histórico não pode desfazê-la.
+    try { Limpar-Historico (Join-Path $PastaDados 'historico') $ManterHistoricoDias }
+    catch { Write-Host ('Aviso: não foi possível arrumar o histórico: ' + $_.Exception.Message) -ForegroundColor Yellow }
     Write-Host 'Atualização concluída. Excel e JSON para IA validados; versões anteriores guardadas em privado\historico.' -ForegroundColor Green
     Write-Host $livroPath
     Write-Host $iaPath

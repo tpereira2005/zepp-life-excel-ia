@@ -1,10 +1,10 @@
-# Relatório das revisões 2.0.0 a 2.2.0 (para revisão por outro agente)
+# Relatório das revisões 2.0.0 a 2.3.0 (para revisão por outro agente)
 
 Este relatório descreve o que mudou, porquê, e como foi verificado, por ordem cronológica. Os valores pessoais da verificação com dados reais estão num relatório privado fora do repositório (`privado/notas/VERIFICACAO-DADOS-REAIS.md`).
 
 > **Nomes atuais.** As secções 2.0.x referem a estrutura dessa altura: o pacote `zepp_transformacao/` é hoje `zepp_life_excel_ia/`, `excel.py` é o pacote `excel/` (um módulo por folha), `leituras.METRICAS` passou para `metricas.py` e a validação da exportação passou do PowerShell para `exportacao.py`. Ver a secção 2.1.0 e [ARQUITETURA.md](ARQUITETURA.md).
 
-> **A revisão mais recente (2.2.0) está no fim deste documento.**
+> **A revisão mais recente (2.3.0) está no fim deste documento.**
 
 ## Âmbito aprovado
 
@@ -128,3 +128,35 @@ Semanas de domingo a sábado em hora local; médias por leitura (repesagens cont
 - As notas dos cartões (texto) não têm valor esperado; os números que mostram vêm de células que têm.
 - Semanas novas continuam a nascer com a data de domingo pré-preenchida.
 - Os pacotes do leitor Go herdados do projeto original e não usados continuam no repositório.
+
+## Fases certas e proteção contra perda de dados (2.3.0)
+
+Nova revisão completa. Como ainda não havia pesagens das fases mais recentes, simularam-se essas semanas numa cópia dos dados; foi assim que apareceram os defeitos 4 a 7, introduzidos na 2.2.0. Decisões do utilizador: (D1) cada fase parte da média final da anterior; (D2) o ritmo do Painel só usa leituras da fase; (D3) trocar o leitor local pelo compilado no CI.
+
+| # | Problema | Correção | Teste |
+|---|---|---|---|
+| 1 | Observação que começa por `=` gravada como fórmula e perdida na atualização seguinte | `estilos.texto` para todo o texto do utilizador; fórmula sem resultado recusada | `test_observacoes_sobrevivem_tal_como_estao`, `test_formula_sem_resultado_guardado_e_recusada` |
+| 2 | Edições feitas no Excel durante a atualização eram substituídas | Hash do livro ao ler e antes de substituir | cenário 18 |
+| 3 | Falha ao arrumar o histórico desfazia uma atualização concluída | Arrumação isolada, com aviso | cenário 19 |
+| 4 | As variações das fases não somavam a variação total | Fases contínuas (`resumos.fases`) | `test_as_variacoes_das_fases_somam_a_variacao_total` |
+| 5 | Fases curtas subestimadas e sem kg/semana | Regressão de todas as leituras da fase, mínimo 8 em 10 dias | `test_fase_curta_tem_ritmo_e_nao_mistura_a_anterior` |
+| 6 | Ritmo recente misturava fases | Limitado ao início da fase da última leitura | idem |
+| 7 | Fases futuras com "1 dia"; gordura em "%" em vez de pp; fase atual ausente do Painel | Estado da fase, cabeçalho, fila *Fase atual*, marcas no gráfico | `test_estado_das_fases_com_leituras_em_atraso`, `test_fases_configuradas` |
+| 8 | `config.json` com BOM falhava; erros em inglês; chaves erradas ignoradas | `config._ler_json`, `_avisar_desconhecidas` | `tests/test_config.py` |
+| 9 | Sessão nova perdida se a descarga fosse recusada | Guardada logo após a leitura | cenário 16 |
+| 10 | O hash do leitor não era comparável com o do CI (compilações diferentes); cerca de 3000 linhas não usadas, incluindo funções para apagar pesagens | Compilação reproduzível com hash no repositório; leitor reduzido | testes Go; passo *Confirmar o hash publicado* do CI |
+
+**Como foi testado**
+
+1. Cópia de segurança (297 ficheiros, SHA-256 conferido) e referências antes de alterar. Depois: sem fases, nenhum valor do JSON mudou, exceto versão, hash e uma descrição; com fases, só mudaram os valores das fases.
+2. Os testes novos foram corridos contra o código da 2.2.0: 11 testes pytest e 5 verificações do atualizador falham lá e passam aqui.
+3. Fórmulas confirmadas no Excel real com dados reais, a meio de uma fase curta, um mês depois e com nomes difíceis (aspas, `=`).
+4. Dados reais recalculados sem contactar a Xiaomi: medidas manuais, exportação e configuração iguais às da cópia; as fases somam o total.
+5. Revisão visual do Painel, do gráfico e da folha *Fases*.
+
+**Limitações**
+
+- O leitor Go **não foi compilado localmente** (Go não instalado): a compilação e os testes correm no CI.
+- A descarga real e a verificação Xiaomi no navegador continuam por testar automaticamente.
+- kg/semana com 10 a 14 dias é uma estimativa grosseira: na simulação, para um ritmo real de −0,84, deu −1,20 aos 10 dias e −0,71 aos 13.
+- Entre a última confirmação do hash do Excel e a substituição há uma janela de milissegundos.

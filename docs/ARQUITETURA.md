@@ -32,10 +32,10 @@
 │   │   ├── folha_medicoes.py     leituras com massa gorda, massa magra, médias de 7 dias e a coluna auxiliar do ritmo
 │   │   └── folha_criterios.py    dicionário, regras, qualidade dos dados, leituras atípicas e pesagens excluídas
 │   ├── verificacao.py            corre o Excel real e compara a lista de células esperadas
-│   ├── ia_json.py                JSON 2.1.0 e a versão compacta (derivada do completo)
+│   ├── ia_json.py                JSON 2.2.0 e a versão compacta (derivada do completo)
 │   └── sintetico.py              dados fictícios determinísticos
 ├── schema/                       JSON Schema do JSON para IA (completo e compacto)
-├── leitor/                       leitor Go (derivado de SmartScaleConnect)
+├── leitor/                       leitor Go (derivado de SmartScaleConnect) e zepp-reader.exe.sha256 (hash oficial)
 ├── tests/                        pytest + testes PowerShell do atualizador (dados fictícios)
 ├── pyproject.toml                versão (lida de __init__.py), dependências, configuração do pytest e do ruff
 └── docs/
@@ -66,7 +66,7 @@ Pastas pessoais (ignoradas pelo Git):
 2. O atualizador confirma que o SHA-256 do leitor é o registado (`Confirmar-Leitor`). O leitor Go recebe o pedido (token, conta ou código OAuth) **por stdin** e devolve `{token, weights}` por stdout. Nenhum segredo vai para argumentos, ficheiros ou registos.
 3. `python -m zepp_life_excel_ia validar-exportacao` recusa uma descarga vazia, inválida ou com duplicados (código 1). Se o único problema forem pesagens anteriores em falta (por instante UTC), sai com código 2 e o atualizador pergunta ao utilizador antes de repetir com `--permitir-remocoes`.
 4. `python -m zepp_life_excel_ia gerar` lê as medidas manuais do Excel atual (ou da cópia CSV, se o Excel não existir), calcula tudo em Python, escreve o livro com fórmulas nativas e verifica-o no Excel real; depois escreve o JSON com o SHA-256 do livro, a versão compacta e a nova cópia CSV das medidas manuais.
-5. O atualizador confirma o hash, substitui os ficheiros com `File.Replace` (cópia anterior em `privado/historico/`) e, em caso de falha a meio, repõe os que já tinha substituído. No fim arruma o histórico (`Limpar-Historico`).
+5. O atualizador confirma o hash e que o Excel lido no passo 4 não mudou entretanto, substitui os ficheiros com `File.Replace` (cópia anterior em `privado/historico/`) e, em caso de falha a meio, repõe os que já tinha substituído. No fim arruma o histórico (`Limpar-Historico`).
 
 O PowerShell chama o Python sempre pela mesma função (`Invoke-Python`): grava toda a saída como texto em `validacao.log` / `gerador.log`, mostra as linhas de resumo e, se o comando falhar, lança a mensagem da linha `ERRO:`. No Windows PowerShell 5.1 não se redireciona o stderr nativo com `*>` (embrulha cada linha num registo de erro partido à largura da consola).
 6. O bloqueio é libertado **antes** de qualquer pausa; a pasta temporária é apagada em caso de sucesso e guardada (máx. 5) em caso de falha.
@@ -84,6 +84,10 @@ O PowerShell chama o Python sempre pela mesma função (`Invoke-Python`): grava 
 - **Valores auxiliares em colunas ocultas** em vez de fórmulas repetidas: o mínimo do peso e a sua data ficam em `Painel!S4:S5` (usados por cinco cartões) e os dias até à última leitura numa coluna oculta de Medições Corporais (o eixo X de `SLOPE` no ritmo). Todos têm valor esperado e são confirmados no Excel real.
 - **Empates tratados da mesma forma nos dois lados**: o mínimo da média de 7 dias aceita valores até 1e-6 acima do mínimo e fica com a leitura mais antiga, no Python (`resumos.extremos`) e no Excel (`MINIFS`), para um empate numérico nunca dar datas diferentes.
 - **JSON compacto derivado do completo** (`ia_json.construir_resumo` recebe o dicionário já construído): não há segundo caminho de cálculo que possa divergir.
+- **Fases contínuas**: o valor inicial de uma fase é o final da anterior. A alternativa (média dos primeiros 7 dias da fase) perdia o que mudava na passagem: as fases não somavam o total e as curtas ficavam subestimadas.
+- **Fases no gráfico como uma só série de valores fixos** (`graficos.marcar_fases`): dois pontos por fase, com os segmentos entre fases invisíveis, e o nome no formato numérico da etiqueta. Séries separadas exigiam esconder entradas da legenda, o que o Excel não respeita de forma fiável.
+- **Texto do utilizador sempre com `estilos.texto`**: o openpyxl interpreta `=…` como fórmula e `#N/A` como erro. Qualquer célula nova com texto livre tem de passar por aqui.
+- **`completar_xml`** acrescenta ao livro o que o openpyxl não escreve (`ignoredErrors` e `sourceLinked` nos gráficos).
 - **Leituras atípicas só assinaladas**: excluir leituras mudaria as médias de forma pouco transparente; assinalar deixa a decisão a quem analisa.
 
 ## Manutenção

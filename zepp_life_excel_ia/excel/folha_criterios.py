@@ -38,8 +38,8 @@ def _regras(calc: Calculos) -> list[tuple[str, str]]:
         ("Mínimo do peso", "A média de 7 dias mais baixa do peso, a contar do 7.º dia de leituras. 'Desde o mínimo' "
                            "compara a média dos últimos 7 dias com a média de 7 dias nessa data."),
         ("Ritmo recente", f"Declive da regressão linear das leituras dos últimos {metricas.RITMO_DIAS} dias, por "
-                          f"semana. Exige {metricas.RITMO_MINIMO_LEITURAS} leituras em pelo menos "
-                          f"{metricas.RITMO_MINIMO_AMPLITUDE_DIAS} dias."),
+                          f"semana, só com leituras da fase atual (se houver fases). Exige {metricas.RITMO_MINIMO_LEITURAS} "
+                          f"leituras em pelo menos {metricas.RITMO_MINIMO_DIAS} dias."),
         ("Massa magra", "Peso menos massa gorda. A soma das variações de massa gorda e massa magra é a variação do peso."),
         ("Fita métrica", fita),
         ("Leituras atípicas", f"Assinaladas (nunca excluídas) quando se afastam da mediana das outras leituras a "
@@ -73,7 +73,8 @@ def _bloco(ws, r: int, titulo: str, pares: list[tuple[str, str]]) -> int:
         ws.cell(r, 1, nome).font = estilos.fonte(negrito=True)
         ws.cell(r, 1).alignment = Alignment(vertical="center")
         ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=COLUNAS)
-        ws.cell(r, 2, texto).font = estilos.fonte()
+        estilos.texto(ws.cell(r, 2), texto)
+        ws.cell(r, 2).font = estilos.fonte()
         ws.cell(r, 2).alignment = Alignment(wrap_text=True, vertical="center")
         ws.row_dimensions[r].height = 30
     return r

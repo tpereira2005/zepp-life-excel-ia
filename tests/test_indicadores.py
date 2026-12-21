@@ -1,7 +1,9 @@
 """Indicadores da versão 2.2.0: massa magra, mínimo do peso, ritmo por regressão, fita métrica, fases,
 leituras atípicas, qualidade dos dados, JSON compacto e cópia das medidas manuais."""
 import json
+import zipfile
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 
 import jsonschema
@@ -79,8 +81,8 @@ def test_ritmo_e_o_declive_dos_ultimos_28_dias(projeto):
     pesos = [78 + d / 15 for d in range(30)] + [80 - 0.1 * d for d in range(40)]
     assert resumos.ritmo_semanal(leituras_de(cfg, pesos), "Weight") == pytest.approx(-0.7)
     assert resumos.ritmo_semanal(leituras_de(cfg, [80 - 0.1 * d for d in range(7)]), "Weight") is None      # < 8 leituras
-    assert resumos.ritmo_semanal(leituras_de(cfg, [80 - 0.1 * d for d in range(13)]), "Weight") is None     # < 14 dias
-    assert resumos.ritmo_semanal(leituras_de(cfg, [80 - 0.1 * d for d in range(15)]), "Weight") == pytest.approx(-0.7)
+    assert resumos.ritmo_semanal(leituras_de(cfg, [80 - 0.1 * d for d in range(13)]), "Weight") == pytest.approx(-0.7)
+    assert resumos.ritmo_semanal(leituras_de(cfg, [80 - 0.1 * d for d in range(9)]), "Weight") is None      # 9 dias < 10
 
 
 def test_gordura_pela_fita_e_cintura_altura():
@@ -136,7 +138,10 @@ def test_fases_configuradas(projeto):
     jsonschema.validate(dados, json.loads((ESQUEMAS / "dados-zepp-life-ia.schema.json").read_text(encoding="utf-8")))
     defice, manutencao, futura = dados["fases"]
     assert (defice["inicio"], defice["fim"], defice["dias"]) == ("2026-01-04", "2026-03-28", 84)
-    assert manutencao["fim"] == dados["metadados"]["ultima_medicao_corporal_local"][:10]     # termina na última leitura
+    assert [f["estado"] for f in dados["fases"]] == ["concluida", "em_curso", "prevista"]
+    assert manutencao["fim"] == dados["contexto"]["data_referencia"]              # em curso: até à data da atualização
+    assert manutencao["peso_kg"]["media_7d_inicial"] == defice["peso_kg"]["media_7d_final"]
+    assert (futura["fim"], futura["dias"]) == (None, None)
     assert defice["peso_kg"]["variacao"] < 0 and defice["ritmo_peso_kg_por_semana"] < 0
     assert defice["massa_gorda_kg"]["variacao"] + defice["massa_magra_kg"]["variacao"] == pytest.approx(
         defice["peso_kg"]["variacao"], abs=0.002)
@@ -144,7 +149,8 @@ def test_fases_configuradas(projeto):
     assert futura["leituras"] == 0 and futura["peso_kg"]["media_7d_inicial"] is None
     # A data de referência nunca é anterior à última leitura (aqui, 03/05).
     assert dados["contexto"] == {"data_referencia": "2026-05-03", "altura_cm": 178.0, "sexo": "masculino",
-                                 "ano_nascimento": 1990, "idade_aproximada_anos": 36, "objetivo": "Chegar aos 78 kg"}
+                                 "ano_nascimento": 1990, "idade_aproximada_anos": 36, "objetivo": "Chegar aos 78 kg",
+                                 "fase_atual": "Manutenção"}
     wb = load_workbook(livro)
     assert wb.sheetnames == ["Painel", "Resumo Mensal", "Resumo Semanal", "Fases", "Medidas Manuais",
                              "Medições Corporais", "Critérios e Qualidade"]
@@ -157,7 +163,16 @@ def test_fases_configuradas(projeto):
     assert medida["gordura_fita_percentagem"] == pytest.approx(
         resumos.gordura_fita(medida["cintura_cm"], medida["pescoco_cm"], 178, "masculino"), abs=0.001)
     assert dados["indicadores"]["gordura_fita_percentagem"]["medicoes"] >= 10
-    assert wb["Painel"]["N22"].value == "Gordura pela fita"
+    painel = wb["Painel"]
+    assert painel["N28"].value == "Gordura pela fita"                             # mais uma fila: a da fase atual
+    assert [painel[f"{c}10"].value for c in "BFJN"] == [
+        "Fase atual", "Peso nesta fase", "Massa gorda nesta fase", "Massa magra nesta fase"]
+    assert painel["B11"].value == '="Manutenção"'
+    assert "Variação: gordura (pp)" in [c.value for c in wb["Fases"][3]]
+    with zipfile.ZipFile(livro) as z:                                              # nomes das fases no gráfico do peso
+        grafico = z.read("xl/charts/chart1.xml").decode("utf-8")
+    assert "Início de fase" in grafico and grafico.count("&quot;") == 4
+    assert 'formatCode="&quot;Défice&quot;" sourceLinked="0"' in grafico
 
 
 def test_sem_sexo_nao_ha_estimativa_pela_fita(projeto):
@@ -254,3 +269,65 @@ def test_leituras_exatamente_no_limite_das_janelas(projeto):
     atual = [m["peso_kg"] for m in dados["medicoes_corporais"]
              if datetime.fromisoformat(m["data_hora_local"]) > ultima.replace(tzinfo=None) - timedelta(days=7)]
     assert dados["indicadores"]["peso_kg"]["media_7d_atual"] == pytest.approx(sum(atual) / len(atual), abs=0.001)
+
+
+def _fases_de(projeto, pesos, fases, hoje=None):
+    configurar(projeto, fases=[{"nome": n, "inicio": (INICIO + timedelta(days=d)).isoformat()} for n, d in fases])
+    cfg = projeto["cfg"]
+    leituras = leituras_de(cfg, pesos)
+    return leituras, resumos.fases(leituras, [], cfg, hoje or leituras[-1].local.date())
+
+
+def test_as_variacoes_das_fases_somam_a_variacao_total(projeto):
+    pesos = [80 - 0.1 * d for d in range(60)] + [74.1 + 0.05 * d for d in range(40)] + [76 - 0.12 * d for d in range(13)]
+    leituras, fases = _fases_de(projeto, pesos, [("Cut", 0), ("Manutenção", 60), ("Mini-cut", 100)])
+    peso = resumos.indicadores(leituras, [], None, projeto["cfg"])["peso_kg"]
+    assert sum(f.variacao("Weight") for f in fases) == pytest.approx(peso.variacao)
+    for anterior, f in pairwise(fases):
+        assert f.inicial == anterior.final
+
+
+def test_fase_curta_tem_ritmo_e_nao_mistura_a_anterior(projeto):
+    # Manutenção a subir e 13 dias de mini-cut a perder 0,84 kg/semana.
+    pesos = [70 + 0.03 * d for d in range(60)] + [71.8 - 0.12 * d for d in range(13)]
+    leituras, fases = _fases_de(projeto, pesos, [("Manutenção", 0), ("Mini-cut", 60)])
+    assert fases[1].dias == 13 and fases[1].ritmo_peso_semanal == pytest.approx(-0.84)
+    desde = resumos.inicio_da_fase_da_ultima_leitura(leituras, projeto["cfg"])
+    assert desde == INICIO + timedelta(days=60)
+    assert resumos.ritmo_semanal(leituras, "Weight", desde) == pytest.approx(-0.84)
+    assert resumos.ritmo_semanal(leituras, "Weight") > -0.5              # sem o limite da fase, a manutenção escondia-o
+    # Ao 9.º dia ainda não há ritmo: 9 leituras mas menos de 10 dias.
+    _, fases = _fases_de(projeto, pesos[:69], [("Manutenção", 0), ("Mini-cut", 60)])
+    assert fases[1].leituras == 9 and fases[1].ritmo_peso_semanal is None
+
+
+def test_estado_das_fases_com_leituras_em_atraso(projeto):
+    """Hoje já se está na 3.ª fase, mas a última leitura é da 1.ª (dados por sincronizar)."""
+    hoje = INICIO + timedelta(days=60)
+    _, (a, b, c, d) = _fases_de(projeto, [80.0] * 20, [("A", 0), ("B", 30), ("C", 45), ("D", 90)], hoje)
+    assert [f.estado for f in (a, b, c, d)] == ["concluida", "concluida", "em_curso", "prevista"]
+    assert (a.fim, a.dias, a.leituras) == (INICIO + timedelta(days=29), 30, 20)
+    assert (b.leituras, b.variacao("Weight"), b.ritmo_peso_semanal) == (0, None, None)
+    assert (c.fim, c.dias, d.fim, d.dias) == (hoje, 16, None, None)
+
+
+def test_cintura_da_fase_parte_da_ultima_medicao_anterior(projeto):
+    configurar(projeto, fases=[{"nome": "Cut", "inicio": "2026-01-04"}, {"nome": "Bulk", "inicio": "2026-02-01"}])
+    semanas = [Semana(INICIO + timedelta(7 * i), INICIO + timedelta(7 * i), c, 38.0, None)
+               for i, c in enumerate([90.0, 88.0, 86.0, 85.0, 85.5, 86.4])]
+    cut, bulk = resumos.fases(leituras_de(projeto["cfg"], [80] * 42), semanas, projeto["cfg"])
+    assert (cut.cintura_inicial, cut.cintura_final) == (90.0, 85.0)
+    assert (bulk.cintura_inicial, bulk.cintura_final) == (85.0, 86.4)
+
+
+def test_painel_no_excel_real_com_fase_nova_sem_ritmo_e_nomes_dificeis(projeto):
+    """Fase começada há poucos dias, nome com aspas e texto que começa por '=': o Excel tem de concordar."""
+    configurar(projeto, sexo="masculino", fases=[
+        {"nome": "Cut", "inicio": "2026-01-04", "objetivo": "=não é fórmula"}, {"nome": 'Mini "cut"', "inicio": "2026-04-28"}])
+    livro, dados, _ = correr(projeto, excel_real=True)
+    assert dados["fases"][1]["ritmo_peso_kg_por_semana"] is None
+    assert dados["indicadores"]["peso_kg"]["ritmo_por_semana_ultimas_4_semanas"] is None
+    assert dados["contexto"]["fase_atual"] == 'Mini "cut"'
+    fases = load_workbook(livro)["Fases"]
+    celula = next(fases.cell(4, c.column) for c in fases[3] if c.value == "Objetivo")
+    assert celula.value == "=não é fórmula" and celula.data_type == "s"

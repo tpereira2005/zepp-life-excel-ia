@@ -19,7 +19,6 @@ EXTREMOS_DESDE = timedelta(days=6)
 TOLERANCIA_EXTREMO = 1e-6          # empates na média móvel: fica a leitura mais antiga (igual no Excel)
 VARIACAO_MINIMA_FRACAO = 0.5       # kg: abaixo disto não se calcula "% da variação que foi gordura"
 FASE_CAMPOS = ["Weight", "BodyFat", "massa_gorda", "massa_magra"]
-FASE_DIAS_MINIMOS_RITMO = 21
 
 
 @dataclass
@@ -49,7 +48,7 @@ class Indicador:
     atual_media_7d: float
     variacao: float
     ultima_leitura: float
-    ritmo_semanal_4s: float | None        # declive da regressão linear dos últimos 28 dias, por semana
+    ritmo_semanal_4s: float | None        # declive dos últimos 28 dias (sem sair da fase), por semana
     # Média de 7 dias desta métrica na leitura em que o PESO teve a média de 7 dias mais baixa.
     no_minimo_do_peso: float | None = None
     variacao_desde_minimo_do_peso: float | None = None
@@ -83,14 +82,18 @@ class Composicao:
 class ResumoFase:
     nome: str
     objetivo: str | None
+    estado: str                           # concluida | em_curso | prevista (à data da atualização)
     inicio: date
-    fim: date
-    dias: int
+    fim: date | None                      # véspera da fase seguinte; em curso: data da atualização; prevista: None
+    dias: int | None
     leituras: int
     ultima_leitura: datetime | None
-    inicial: dict[str, float | None]      # por campo de FASE_CAMPOS: média dos primeiros 7 dias da fase
-    final: dict[str, float | None]        # média dos 7 dias até à última leitura da fase
-    ritmo_peso_semanal: float | None      # variação do peso / semanas entre as duas médias
+    # Por campo de FASE_CAMPOS. inicial = média de 7 dias na última leitura ANTES da fase (onde a anterior
+    # acabou); na primeira fase, média dos primeiros 7 dias. final = média de 7 dias na última leitura da fase.
+    # Assim as variações das fases somam a variação total.
+    inicial: dict[str, float | None]
+    final: dict[str, float | None]
+    ritmo_peso_semanal: float | None      # declive da regressão linear de todas as leituras da fase
     cintura_inicial: float | None
     cintura_final: float | None
 
@@ -139,11 +142,20 @@ class Calculos:
     composicao_desde_minimo: Composicao | None = None
     cintura_altura: float | None = None                  # última cintura / altura
     fases: list[ResumoFase] = field(default_factory=list)
+    inicio_ritmo: date | None = None                     # início da fase da última leitura: limita o ritmo recente
     qualidade: Qualidade | None = None
 
     @property
     def leituras(self) -> list[Leitura]:
         return self.selecao.aceites
+
+    @property
+    def fase_atual(self) -> ResumoFase | None:
+        return next((f for f in self.fases if f.estado == "em_curso"), None)
+
+    @property
+    def fase_da_ultima_leitura(self) -> ResumoFase | None:
+        return next((f for f in self.fases if f.inicio == self.inicio_ritmo), None)
 
 
 def medias_moveis(leituras: list[Leitura]) -> list[dict[str, float]]:
@@ -244,24 +256,35 @@ def mensais(leituras: list[Leitura], semanas: list[Semana], cfg: Config, ate: da
     return periodos
 
 
-def dias_para_o_ritmo(leituras: list[Leitura]) -> list[float | None]:
-    """Por leitura: dias até à última leitura (≤ 0) se estiver nos últimos 28 dias; senão None.
-    É a coluna auxiliar do Excel sobre a qual se calcula o declive (SLOPE)."""
+def inicio_da_fase_da_ultima_leitura(leituras: list[Leitura], cfg: Config) -> date | None:
+    return max((f.inicio for f in cfg.fases if f.inicio <= _ultimo_dia(leituras)), default=None)
+
+
+def dias_para_o_ritmo(leituras: list[Leitura], desde: date | None = None) -> list[float | None]:
+    """Por leitura: dias até à última leitura (≤ 0) se estiver nos últimos 28 dias e não for anterior a
+    `desde` (início da fase); senão None. É a coluna auxiliar do Excel sobre a qual se calcula o SLOPE."""
     ultima = max(lt.local for lt in leituras)
     limite = ultima - timedelta(days=metricas.RITMO_DIAS)
-    return [(lt.local - ultima).total_seconds() / 86400 if lt.local > limite else None for lt in leituras]
+    return [(lt.local - ultima).total_seconds() / 86400
+            if lt.local > limite and (desde is None or lt.local.date() >= desde) else None for lt in leituras]
 
 
-def ritmo_semanal(leituras: list[Leitura], campo: str) -> float | None:
-    """Declive da regressão linear das leituras dos últimos 28 dias, em unidades por semana.
-    None com menos de 8 leituras ou se estas cobrirem menos de 14 dias."""
-    pontos = [(x, lt[campo]) for x, lt in zip(dias_para_o_ritmo(leituras), leituras, strict=True) if x is not None]
-    amplitude = -min((x for x, _ in pontos), default=0)
-    # Meio segundo de margem, como nas fórmulas do Excel (ver excel/estilos.py).
-    if len(pontos) < metricas.RITMO_MINIMO_LEITURAS or amplitude < metricas.RITMO_MINIMO_AMPLITUDE_DIAS - 0.5 / 86400:
+def _declive_semanal(leituras: list[Leitura], campo: str) -> float | None:
+    """Declive da regressão linear, por semana; None com menos de 8 leituras ou de 10 dias."""
+    if len(leituras) < metricas.RITMO_MINIMO_LEITURAS:
         return None
+    primeira, ultima = min(lt.local for lt in leituras), max(lt.local for lt in leituras)
+    if (ultima.date() - primeira.date()).days + 1 < metricas.RITMO_MINIMO_DIAS:
+        return None
+    pontos = [((lt.local - ultima).total_seconds() / 86400, lt[campo]) for lt in leituras]
     mx, my = fmean(x for x, _ in pontos), fmean(y for _, y in pontos)
     return 7 * sum((x - mx) * (y - my) for x, y in pontos) / sum((x - mx) ** 2 for x, _ in pontos)
+
+
+def ritmo_semanal(leituras: list[Leitura], campo: str, desde: date | None = None) -> float | None:
+    """Ritmo recente: declive das leituras dos últimos 28 dias, sem recuar além de `desde`."""
+    dias = dias_para_o_ritmo(leituras, desde)
+    return _declive_semanal([lt for x, lt in zip(dias, leituras, strict=True) if x is not None], campo)
 
 
 def _media_ate(leituras: list[Leitura], campo: str, quando: datetime) -> float:
@@ -290,7 +313,7 @@ def _indicador_manual(medidas: list[tuple[date, float]]) -> IndicadorManual | No
 
 
 def indicadores(leituras: list[Leitura], semanas: list[Semana], moveis: list[dict[str, float]] | None = None,
-                cfg: Config | None = None) -> dict[str, Indicador | IndicadorManual | None]:
+                cfg: Config | None = None, inicio_ritmo: date | None = None) -> dict[str, Indicador | IndicadorManual | None]:
     """Chaves: chave JSON da métrica (peso_kg, …), cintura_cm, pescoco_cm e gordura_fita_percentagem."""
     # Janelas pela hora local, como no Excel (MIN/MAX da coluna Data/hora); a "última leitura"
     # é a de maior instante UTC (leituras[-1]), que pode não ter a maior hora local na mudança de hora.
@@ -304,7 +327,7 @@ def indicadores(leituras: list[Leitura], semanas: list[Semana], moveis: list[dic
     for campo in INDICADORES:
         a = fmean(lt[campo] for lt in inicio)
         b = fmean(lt[campo] for lt in atual)
-        ind = Indicador(a, b, b - a, leituras[-1][campo], ritmo_semanal(leituras, campo))
+        ind = Indicador(a, b, b - a, leituras[-1][campo], ritmo_semanal(leituras, campo, inicio_ritmo))
         if extremo_peso:
             ind.no_minimo_do_peso = _media_ate(leituras, campo, extremo_peso[0].quando)
             ind.variacao_desde_minimo_do_peso = b - ind.no_minimo_do_peso
@@ -331,31 +354,36 @@ def _composicao(ind: dict, atributo: str) -> Composicao | None:
     return Composicao(peso, gorda, magra, gorda / peso if abs(peso) >= VARIACAO_MINIMA_FRACAO else None)
 
 
-def fases(leituras: list[Leitura], semanas: list[Semana], cfg: Config) -> list[ResumoFase]:
-    """Resumo de cada fase configurada: médias de 7 dias no início e no fim, e a variação entre elas."""
-    ultimo_dia = _ultimo_dia(leituras)
+def fases(leituras: list[Leitura], semanas: list[Semana], cfg: Config, hoje: date | None = None) -> list[ResumoFase]:
+    """Resumo de cada fase configurada. Cada fase parte de onde a anterior acabou."""
+    hoje = max(hoje or _ultimo_dia(leituras), _ultimo_dia(leituras))
+    cinturas = sorted((s.data, s.cintura) for s in semanas
+                      if s.cintura is not None and s.cintura > 0 and s.data is not None)
     resultado = []
     for f, seguinte in zip(cfg.fases, [*cfg.fases[1:], None], strict=False):
-        # Uma fase em curso termina na última leitura (não numa data futura), para os dias e o ritmo serem reais.
-        fim = max(f.inicio, ultimo_dia)
-        if seguinte:
-            fim = min(fim, seguinte.inicio - DIA)
+        if f.inicio > hoje:
+            vazio = dict.fromkeys(FASE_CAMPOS)
+            resultado.append(ResumoFase(f.nome, f.objetivo, "prevista", f.inicio, None, None, 0, None, vazio,
+                                        dict(vazio), None, None, None))
+            continue
+        concluida = seguinte is not None and seguinte.inicio <= hoje
+        fim = seguinte.inicio - DIA if concluida else hoje
         dentro = [lt for lt in leituras if f.inicio <= lt.local.date() <= fim]
+        antes = [lt.local for lt in leituras if lt.local.date() < f.inicio]
         ultima = max((lt.local for lt in dentro), default=None)
-        primeiros = [lt for lt in dentro if lt.local.date() < f.inicio + JANELA]
-        ultimos = [lt for lt in dentro if lt.local > ultima - JANELA] if dentro else []
-        media = lambda grupo, campo: fmean(lt[campo] for lt in grupo) if grupo else None
-        inicial = {c: media(primeiros, c) for c in FASE_CAMPOS}
-        final = {c: media(ultimos, c) for c in FASE_CAMPOS}
-        dias = (fim - f.inicio).days + 1
-        cinturas = sorted((s.data, s.cintura) for s in semanas
-                          if s.cintura is not None and s.cintura > 0 and s.data is not None and f.inicio <= s.data <= fim)
-        fase = ResumoFase(f.nome, f.objetivo, f.inicio, fim, dias, len(dentro), ultima, inicial, final, None,
-                          cinturas[0][1] if cinturas else None, cinturas[-1][1] if cinturas else None)
-        variacao = fase.variacao("Weight")
-        if variacao is not None and dias >= FASE_DIAS_MINIMOS_RITMO:
-            fase.ritmo_peso_semanal = variacao / ((dias - 7) / 7)
-        resultado.append(fase)
+        inicial, final = dict.fromkeys(FASE_CAMPOS), dict.fromkeys(FASE_CAMPOS)
+        if dentro:
+            primeira = min(lt.local for lt in dentro)
+            for c in FASE_CAMPOS:
+                inicial[c] = (_media_ate(leituras, c, max(antes)) if antes else
+                              fmean(lt[c] for lt in dentro if lt.local < primeira + JANELA))
+                final[c] = _media_ate(leituras, c, ultima)
+        na_fase = [v for d, v in cinturas if f.inicio <= d <= fim]
+        anteriores = [v for d, v in cinturas if d < f.inicio]
+        resultado.append(ResumoFase(
+            f.nome, f.objetivo, "concluida" if concluida else "em_curso", f.inicio, fim, (fim - f.inicio).days + 1,
+            len(dentro), ultima, inicial, final, _declive_semanal(dentro, "Weight"),
+            (anteriores[-1] if anteriores else na_fase[0]) if na_fase else None, na_fase[-1] if na_fase else None))
     return resultado
 
 
@@ -408,7 +436,9 @@ def qualidade(leituras: list[Leitura], hoje: date) -> Qualidade:
 def calcular(cfg: Config, selecao: Selecao, semanas: list[Semana], ate: date, hoje: date | None = None) -> Calculos:
     leituras = selecao.aceites
     moveis = medias_moveis(leituras)
-    ind = indicadores(leituras, semanas, moveis, cfg)
+    hoje = max(hoje or ate, _ultimo_dia(leituras))
+    inicio_ritmo = inicio_da_fase_da_ultima_leitura(leituras, cfg)
+    ind = indicadores(leituras, semanas, moveis, cfg, inicio_ritmo)
     altura = altura_do_perfil(leituras, cfg)
     extremo_peso = extremos(leituras, moveis, "Weight")
     cintura = ind["cintura_cm"]
@@ -421,9 +451,10 @@ def calcular(cfg: Config, selecao: Selecao, semanas: list[Semana], ate: date, ho
         variacoes_cintura=variacoes_cintura(semanas),
         altura_cm=altura,
         minimo_peso=extremo_peso[0] if extremo_peso else None,
-        dias_ritmo=dias_para_o_ritmo(leituras),
+        dias_ritmo=dias_para_o_ritmo(leituras, inicio_ritmo),
         composicao_desde_inicio=_composicao(ind, "variacao"),
         composicao_desde_minimo=_composicao(ind, "variacao_desde_minimo_do_peso"),
         cintura_altura=cintura_altura(cintura.ultima if cintura else None, altura),
-        fases=fases(leituras, semanas, cfg),
-        qualidade=qualidade(leituras, hoje or ate))
+        fases=fases(leituras, semanas, cfg, hoje),
+        inicio_ritmo=inicio_ritmo,
+        qualidade=qualidade(leituras, hoje))

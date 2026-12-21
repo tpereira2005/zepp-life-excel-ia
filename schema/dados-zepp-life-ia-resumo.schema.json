@@ -244,6 +244,7 @@
       "required": [
         "nome",
         "objetivo",
+        "estado",
         "inicio",
         "fim",
         "dias",
@@ -263,14 +264,24 @@
         "objetivo": {
           "$ref": "#/$defs/texto_ou_null"
         },
+        "estado": {
+          "enum": [
+            "concluida",
+            "em_curso",
+            "prevista"
+          ]
+        },
         "inicio": {
           "$ref": "#/$defs/data"
         },
         "fim": {
-          "$ref": "#/$defs/data"
+          "$ref": "#/$defs/data_ou_null"
         },
         "dias": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 1
         },
         "leituras": {
@@ -388,7 +399,7 @@
   },
   "properties": {
     "versao_esquema": {
-      "const": "1.0.0"
+      "const": "1.1.0"
     },
     "metadados": {
       "type": "object",
@@ -456,7 +467,8 @@
         "sexo",
         "ano_nascimento",
         "idade_aproximada_anos",
-        "objetivo"
+        "objetivo",
+        "fase_atual"
       ],
       "properties": {
         "data_referencia": {
@@ -479,6 +491,9 @@
           "$ref": "#/$defs/inteiro_ou_null"
         },
         "objetivo": {
+          "$ref": "#/$defs/texto_ou_null"
+        },
+        "fase_atual": {
           "$ref": "#/$defs/texto_ou_null"
         }
       }

@@ -17,7 +17,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from ..datas import serie_excel
-from ..metricas import RITMO_MINIMO_AMPLITUDE_DIAS, RITMO_MINIMO_LEITURAS
+from ..metricas import RITMO_MINIMO_DIAS, RITMO_MINIMO_LEITURAS
 from ..resumos import TOLERANCIA_EXTREMO, VARIACAO_MINIMA_FRACAO, Calculos
 from ..verificacao import Esperado
 from . import estilos, graficos
@@ -31,9 +31,9 @@ ESPACO_LARGURA = 3          # caracteres ≈ 27 px
 ESPACO_ALTURA = 16.2        # pontos ≈ 27 px
 CARTAO_LARGURA = 15.9       # 3 colunas por cartão: 4 cartões + 5 espaços ≈ 1851 px
 LINHA_CARTAO = 17           # pontos
-LINHAS_CARTOES = [4, 10, 16, 22]                           # cada fila: rótulo, valor (3 linhas), nota
-GRAFICOS_LINHAS = [(28, 45), (47, 64), (66, 83), (85, 102)]  # 18 linhas cada, um espaço depois
-LINHA_NOTA = 104
+PRIMEIRA_FILA, LINHAS_POR_FILA = 4, 6                      # cada fila: rótulo, valor (3 linhas), nota, espaço
+LINHAS_POR_GRAFICO = 18                                    # e um espaço depois de cada um
+FILAS_DE_GRAFICOS = 4
 ULTIMA_COLUNA = 16                                         # P
 # Valores auxiliares (colunas ocultas): rótulo em R, valor em S.
 AUX_ROTULO, AUX_VALOR = "R", "S"
@@ -60,7 +60,40 @@ class Cartao:
     esperado: object
 
 
-def _cartoes(calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais, semanal: dict[str, str]) -> list[list[Cartao]]:
+def _geometria(filas: int) -> tuple[list[int], list[tuple[int, int]], int]:
+    """Linhas onde começam as filas de cartões, (primeira, última) linha de cada fila de gráficos e linha da nota.
+    Depende do número de filas: com fases em config.json há mais uma."""
+    cartoes = [PRIMEIRA_FILA + LINHAS_POR_FILA * i for i in range(filas)]
+    inicio = PRIMEIRA_FILA + LINHAS_POR_FILA * filas
+    graficos_ = [(a, a + LINHAS_POR_GRAFICO - 1)
+                 for a in (inicio + (LINHAS_POR_GRAFICO + 1) * i for i in range(FILAS_DE_GRAFICOS))]
+    return cartoes, graficos_, graficos_[-1][1] + 2
+
+
+def _fila_da_fase(calc: Calculos, celulas_fases: dict, fracao_gordura) -> list[Cartao]:
+    """Fila com a fase em curso; os valores vêm da folha Fases."""
+    f = calc.fase_atual
+    c = celulas_fases[f.inicio.isoformat()]
+    nome = f.nome.replace('"', '""')
+    valor = lambda cabecalho: f'=IF({c[cabecalho]}="","",{c[cabecalho]})'
+    sem_leituras = lambda nota: f'IF({c["Leituras"]}=0,"ainda sem leituras nesta fase",{nota})'
+    primeira = calc.fases[0] is f
+    return [
+        Cartao("Fase atual", f'="{nome}"', "@", "verde_claro",
+               f'"dia "&{c["Dias"]}&"  ·  desde "&{estilos.data_formula(c["Início"])}', f.nome),
+        Cartao("Peso nesta fase", valor("Variação: peso (kg)"), _delta("kg"), "fundo",
+               sem_leituras('"média 7 dias: atual − inicial"' if primeira else '"face ao fim da fase anterior"'),
+               f.variacao("Weight")),
+        Cartao("Massa gorda nesta fase", valor("Variação: massa gorda (kg)"), _delta("kg"), "fundo",
+               sem_leituras(fracao_gordura(c["Variação: peso (kg)"], c["Variação: massa gorda (kg)"])),
+               f.variacao("massa_gorda")),
+        Cartao("Massa magra nesta fase", valor("Variação: massa magra (kg)"), _delta("kg"), "fundo",
+               sem_leituras('"massa magra = peso − massa gorda"'), f.variacao("massa_magra")),
+    ]
+
+
+def _cartoes(calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais, semanal: dict[str, str],
+             celulas_fases: dict) -> list[list[Cartao]]:
     datas, instantes = medicoes.intervalo("Data/hora"), medicoes.intervalo("Instante UTC")
     peso, gordura, musculo, gorda, magra = (medicoes.intervalo_metrica(c) for c in
                                             ("Weight", "BodyFat", "MuscleMass", "massa_gorda", "massa_magra"))
@@ -71,11 +104,18 @@ def _cartoes(calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais, sem
                            f"{datas},{estilos.ate(AUX_DATA_MINIMO)})")
     desde_inicio = lambda v: f"{ultimas7(v)}-{primeiras7(v)}"
     desde_minimo = lambda v: f'IF({AUX_MINIMO}="","",{ultimas7(v)}-{no_minimo(v)})'
+    ate_minimo = lambda v: f"({ultimas7(v)}-{no_minimo(v)})"
     # A última leitura é a de maior instante UTC (não de maior hora local: mudança de hora).
     ultima = lambda v: f"INDEX({v},MATCH(MAX({instantes}),{instantes},0))"
     dias_ritmo = medicoes.intervalo(DIAS_RITMO)
     ritmo = (f'IF(OR(COUNT({dias_ritmo})<{RITMO_MINIMO_LEITURAS},'
-             f'-MIN({dias_ritmo})<{RITMO_MINIMO_AMPLITUDE_DIAS}-{estilos.MEIO_SEGUNDO}),"",SLOPE({peso},{dias_ritmo})*7)')
+             f"INT(MAX({datas}))-INT(MAX({datas})+MIN({dias_ritmo})+{estilos.MEIO_SEGUNDO})+1<{RITMO_MINIMO_DIAS}),"
+             f'"",SLOPE({peso},{dias_ritmo})*7)')
+    fase_ritmo = calc.fase_da_ultima_leitura
+    nota_ritmo = '"tendência dos últimos 28 dias"'
+    if fase_ritmo:
+        nota_ritmo = (f'IF({ritmo}="","fase com poucas leituras (mínimo: {RITMO_MINIMO_LEITURAS} em {RITMO_MINIMO_DIAS} dias)",'
+                      f'"últimos 28 dias, só na fase {fase_ritmo.nome.replace(chr(34), chr(34) * 2)}")')
     datas_m = manuais.intervalo("Data da medição")
 
     def manual_ultima(v):
@@ -89,9 +129,8 @@ def _cartoes(calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais, sem
         data = f'_xlfn.MAXIFS({datas_m},{v},">0")'
         return f'IF(COUNT({v})=0,"","{prefixo} "&{estilos.data_formula(data)})'
 
-    def fracao_gordura(variacao):
+    def fracao_gordura(dp, dg):
         """Nota: que parte da variação do peso foi massa gorda (só quando o peso variou ≥ 0,5 kg no mesmo sentido)."""
-        dp, dg = variacao(peso), variacao(gorda)
         return (f'IFERROR(IF(OR(ABS({dp})<{VARIACAO_MINIMA_FRACAO!r},({dg})/({dp})<0),"estimativa da balança",'
                 f'ROUND(({dg})/({dp})*100,0)&" % da variação do peso"),"estimativa da balança")')
 
@@ -123,13 +162,13 @@ def _cartoes(calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais, sem
         nota_racio = (f'IF(COUNT({v_pescoco})=0,"abaixo de 0,5 é a referência habitual",'
                       f'"pescoço: "&{estilos.numero_formula(manual_ultima(v_pescoco), 1)}&" cm")')
         quarto = Cartao("Cintura ÷ altura", f"={racio}", "0.00", "laranja_claro", nota_racio, calc.cintura_altura)
-    return [
+    filas = [
         [Cartao("Último peso", f"={ultima(peso)}", KG, "azul_claro", '"leitura mais recente"', p.ultima_leitura),
          Cartao("Peso (média 7 dias)", f"={ultimas7(peso)}", KG, "azul_claro", '"últimos 7 dias"', p.atual_media_7d),
          Cartao("Peso desde o início", f"={desde_inicio(peso)}", _delta("kg"), "fundo", media7, p.variacao),
          Cartao("Peso desde o mínimo", f"={desde_minimo(peso)}", _delta("kg"), "fundo", nota_minimo,
                 p.variacao_desde_minimo_do_peso)],
-        [Cartao("Ritmo recente", f"={ritmo}", _delta("kg/sem."), "fundo", '"tendência dos últimos 28 dias"',
+        [Cartao("Ritmo recente", f"={ritmo}", _delta("kg/sem."), "fundo", nota_ritmo,
                 p.ritmo_semanal_4s),
          Cartao("Gordura (média 7 dias)", f"={ultimas7(gordura)}", PERCENTAGEM, "laranja_claro",
                 '"estimativa da balança"', g.atual_media_7d),
@@ -138,11 +177,11 @@ def _cartoes(calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais, sem
          Cartao("Músculo (média 7 dias)", f"={ultimas7(musculo)}", KG, "verde_claro",
                 f'"desde o início: "&{com_sinal(f"({desde_inicio(musculo)})", 2, "kg")}', m.atual_media_7d)],
         [Cartao("Massa gorda desde o início", f"={desde_inicio(gorda)}", _delta("kg"), "fundo",
-                fracao_gordura(desde_inicio), mg.variacao),
+                fracao_gordura(desde_inicio(peso), desde_inicio(gorda)), mg.variacao),
          Cartao("Massa magra desde o início", f"={desde_inicio(magra)}", _delta("kg"), "fundo",
                 '"massa magra = peso − massa gorda"', mm.variacao),
          Cartao("Massa gorda desde o mínimo", f"={desde_minimo(gorda)}", _delta("kg"), "fundo",
-                f'IF({AUX_MINIMO}="","",{fracao_gordura(lambda v: f"({ultimas7(v)}-{no_minimo(v)})")})',
+                f'IF({AUX_MINIMO}="","",{fracao_gordura(ate_minimo(peso), ate_minimo(gorda))})',
                 mg.variacao_desde_minimo_do_peso),
          Cartao("Massa magra desde o mínimo", f"={desde_minimo(magra)}", _delta("kg"), "fundo", desde_data_minimo,
                 mm.variacao_desde_minimo_do_peso)],
@@ -155,6 +194,9 @@ def _cartoes(calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais, sem
                 cintura.variacao_desde_minima if cintura and cintura.medicoes > 1 else None),
          quarto],
     ]
+    if calc.fase_atual:
+        filas.insert(1, _fila_da_fase(calc, celulas_fases, fracao_gordura))
+    return filas
 
 
 def _desenhar_cartao(ws, linha: int, indice: int, c: Cartao) -> str:
@@ -176,14 +218,14 @@ def _desenhar_cartao(ws, linha: int, indice: int, c: Cartao) -> str:
                                    top=BORDA if r == linha else None, bottom=BORDA if r == linha + 4 else None)
     ws[f"{c1}{linha}"].font = estilos.fonte(11, "suave", negrito=True)
     ws[f"{c1}{linha + 1}"].font = estilos.fonte(24, negrito=True)
-    ws[f"{c1}{linha + 1}"].number_format = c.formato
+    ws[f"{c1}{linha + 1}"].number_format = c.formato if c.formato != "@" else "General"   # "@" mostraria a fórmula
     ws[f"{c1}{linha + 4}"].font = estilos.fonte(9, "suave", italico=True)
     for r in (linha, linha + 1, linha + 4):
-        ws[f"{c1}{r}"].alignment = Alignment(horizontal="center", vertical="center")
+        ws[f"{c1}{r}"].alignment = Alignment(horizontal="center", vertical="center", shrink_to_fit=c.formato == "@")
     return f"{c1}{linha + 1}"
 
 
-def _graficos(calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais) -> list:
+def _graficos(calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais, linhas: list[tuple[int, int]]) -> list:
     leituras, moveis, semanas = calc.leituras, calc.moveis, calc.semanas
     inicio, fim = min(lt.local for lt in leituras), max(lt.local for lt in leituras)
     x = medicoes.intervalo("Data/hora")
@@ -198,11 +240,12 @@ def _graficos(calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais) ->
         return graficos.manual(manuais.intervalo(cabecalho), manuais.intervalo("Data da medição"),
                                [getattr(s, campo) for s in semanas], datas, titulo, cor, amplitude)
 
-    (l1, f1), (l2, f2), (l3, f3), (l4, f4) = GRAFICOS_LINHAS
+    (l1, f1), (l2, f2), (l3, f3), (l4, f4) = linhas
+    peso = diario("Weight", "Peso (kg)", COR["azul"], AMPLITUDE_MINIMA["peso"], "kg", "Peso, média 7 dias (kg)")
+    graficos.marcar_fases(peso, [(f.nome, f.inicio) for f in calc.fases if f.inicio <= fim.date()])
     # (gráfico, (coluna inicial, linha inicial, coluna final, linha final)), índices a começar em 0
     return [
-        (diario("Weight", "Peso (kg)", COR["azul"], AMPLITUDE_MINIMA["peso"], "kg", "Peso, média 7 dias (kg)"),
-         (1, l1 - 1, ULTIMA_COLUNA, f1)),
+        (peso, (1, l1 - 1, ULTIMA_COLUNA, f1)),
         (diario("BodyFat", "Gordura corporal (%)", COR["laranja"], AMPLITUDE_MINIMA["gordura"], "%",
                 "Gordura, média 7 dias (%)"), (1, l2 - 1, ULTIMA_COLUNA, f2)),
         (diario("MuscleMass", "Massa muscular (kg)", COR["verde"], AMPLITUDE_MINIMA["musculo"], "kg",
@@ -236,7 +279,7 @@ def _auxiliares(ws, calc: Calculos, medicoes: FolhaMedicoes, esperados: list[Esp
 
 
 def construir(ws, calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais, semanal: dict[str, str],
-              inicio_txt: str, atualizado: str, esperados: list[Esperado]) -> None:
+              celulas_fases: dict, inicio_txt: str, atualizado: str, esperados: list[Esperado]) -> None:
     datas, instantes = medicoes.intervalo("Data/hora"), medicoes.intervalo("Instante UTC")
     estilos.titulo(ws, "", ULTIMA_COLUNA, coluna="B")
     _auxiliares(ws, calc, medicoes, esperados)
@@ -249,24 +292,26 @@ def construir(ws, calc: Calculos, medicoes: FolhaMedicoes, manuais: FolhaManuais
     ws["B2"].font = estilos.fonte(9, "suave", italico=True)
     ws.conditional_formatting.add("B2", FormulaRule(
         formula=[f"{AUX_DIAS_SEM_LEITURAS}>{DIAS_AVISO}"], font=Font(color=COR["vermelho"], bold=True)))
-    for linha, fila in zip(LINHAS_CARTOES, _cartoes(calc, medicoes, manuais, semanal), strict=True):
+    filas = _cartoes(calc, medicoes, manuais, semanal, celulas_fases)
+    linhas_cartoes, linhas_graficos, linha_nota = _geometria(len(filas))
+    for linha, fila in zip(linhas_cartoes, filas, strict=True):
         for indice, cartao in enumerate(fila):
             celula = _desenhar_cartao(ws, linha, indice, cartao)
             esperados.append(Esperado(NOME, celula, cartao.esperado, cartao.rotulo))
     estilos.larguras(ws, [ESPACO_LARGURA] + [CARTAO_LARGURA] * 3 + ([ESPACO_LARGURA] + [CARTAO_LARGURA] * 3) * 3
                      + [ESPACO_LARGURA])
-    espacos = {linha - 1 for linha in LINHAS_CARTOES} | {LINHAS_CARTOES[-1] + 5}
-    for r in range(LINHAS_CARTOES[0] - 1, LINHAS_CARTOES[-1] + 6):
+    espacos = {linha - 1 for linha in linhas_cartoes} | {linhas_cartoes[-1] + 5}
+    for r in range(linhas_cartoes[0] - 1, linhas_cartoes[-1] + 6):
         ws.row_dimensions[r].height = ESPACO_ALTURA if r in espacos else LINHA_CARTAO
-    for _, fim in GRAFICOS_LINHAS:
+    for _, fim in linhas_graficos:
         ws.row_dimensions[fim + 1].height = ESPACO_ALTURA
-    for grafico, (c0, r0, c1, r1) in _graficos(calc, medicoes, manuais):
+    for grafico, (c0, r0, c1, r1) in _graficos(calc, medicoes, manuais, linhas_graficos):
         # Âncora a duas células: o gráfico ocupa exatamente as colunas/linhas indicadas.
         ws.add_chart(grafico, TwoCellAnchor(editAs="oneCell", _from=AnchorMarker(col=c0, row=r0),
                                             to=AnchorMarker(col=c1, row=r1)))
-    estilos.nota(ws, f"B{LINHA_NOTA}", f"{get_column_letter(ULTIMA_COLUNA)}{LINHA_NOTA}",
+    estilos.nota(ws, f"B{linha_nota}", f"{get_column_letter(ULTIMA_COLUNA)}{linha_nota}",
                  "\"Desde o mínimo\" = desde a média de 7 dias mais baixa do peso. Massa magra = peso − massa "
-                 "gorda. Ritmo = tendência (regressão linear) das leituras dos últimos 28 dias. "
+                 "gorda. Ritmo = tendência (regressão linear) das leituras dos últimos 28 dias, sem misturar fases. "
                  "Gráficos de peso, gordura e músculo: pontos = leituras; linha = média móvel de 7 dias. "
                  "Cintura e pescoço: pontos = medições reais; tracejado = semanas sem medição (só visual, sem "
                  "valores inventados). As escalas e os tracejados são recalculados em cada atualização.")

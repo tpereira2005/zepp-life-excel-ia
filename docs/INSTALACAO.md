@@ -24,29 +24,36 @@
    | `sexo` *(opcional)* | `"masculino"` ou `"feminino"`. Com `"masculino"` é calculada a *gordura pela fita* (método da Marinha dos EUA); a fórmula feminina exige a anca, que não é registada. Vai para o `contexto` do JSON. |
    | `ano_nascimento` *(opcional)* | Ano (ex.: `1990`); dá contexto à IA (idade aproximada). |
    | `objetivo` *(opcional)* | Texto livre; aparece no `contexto` do JSON. |
-   | `fases` *(opcional)* | Lista de fases por ordem de data: `{"nome": "Défice", "inicio": "2026-01-04", "objetivo": "…"}`. Cada fase termina na véspera da seguinte. Cria a folha *Fases* e a chave `fases` do JSON. Exemplo em [`exemplo/exemplo-config.json`](exemplo/exemplo-config.json). |
+   | `fases` *(opcional)* | Lista de fases por ordem de data: `{"nome": "Défice", "inicio": "2026-01-04", "objetivo": "…"}`. Cada fase termina na véspera da seguinte; uma data futura é uma fase prevista. Cria a folha *Fases* e a chave `fases` do JSON. Exemplo em [`exemplo/exemplo-config.json`](exemplo/exemplo-config.json). |
 
 4. Obter o leitor `bin\zepp-reader.exe`:
    - **Descarregar:** em *Actions → CI → execução mais recente → Artifacts → zepp-reader-windows-amd64* (é preciso ter sessão iniciada no GitHub). O artefacto traz `zepp-reader.exe.sha256` e o resumo da execução mostra o mesmo valor e o commit de origem.
-   - **Compilar** (Go 1.24+):
+   - **Compilar** (Go 1.26.12, a versão fixada em `leitor/go.mod`, para obter o mesmo hash):
 
      ```bat
      cd leitor
      set GOOS=windows& set GOARCH=amd64& set CGO_ENABLED=0
-     go build -trimpath -ldflags "-s -w" -o ..\bin\zepp-reader.exe .\cmd\zepp-reader
+     go build -trimpath -buildvcs=false -ldflags "-s -w" -o ..\bin\zepp-reader.exe .\cmd\zepp-reader
      ```
 
 5. Executar `ATUALIZAR-EXCEL.cmd`. Na primeira vez pede a conta e a palavra-passe Xiaomi e pergunta se quer guardar a palavra-passe.
 
+### Editar o `config.json`
+
+Pode usar o Bloco de Notas. Se houver um erro de escrita, a atualização pára e indica a linha; uma chave mal escrita dá um aviso com a sugestão certa. Chaves que começam por `_` são ignoradas e servem de comentário.
+
 ### Confirmar o leitor
 
-O leitor é o único programa que recebe a palavra-passe. Na primeira utilização o atualizador mostra o SHA-256 do executável e guarda-o em `bin\zepp-reader.exe.sha256`; a partir daí recusa qualquer executável diferente, antes de lhe enviar o que quer que seja. Compare o valor mostrado com o publicado pelo CI:
+O leitor é o único programa que recebe a palavra-passe. Há duas proteções:
+
+- **Origem:** o SHA-256 da versão oficial está em [`leitor/zepp-reader.exe.sha256`](../leitor/). A compilação é reproduzível e o CI falha se o resultado não tiver esse valor. O atualizador avisa se o seu executável for outro (por exemplo, compilado por si noutra versão do Go).
+- **Alterações:** na primeira utilização o atualizador guarda o hash em `bin\zepp-reader.exe.sha256` e, a partir daí, recusa qualquer executável diferente antes de lhe enviar o que quer que seja.
+
+Para trocar o leitor: descarregue o artefacto do CI, copie `zepp-reader.exe` **e** `zepp-reader.exe.sha256` para `bin\` e confirme:
 
 ```powershell
 (Get-FileHash bin\zepp-reader.exe -Algorithm SHA256).Hash.ToLower()
 ```
-
-Se substituir o leitor de propósito (nova versão), apague `bin\zepp-reader.exe.sha256` e volte a confirmar o valor.
 
 O resultado fica em `Excel e JSON\`; a exportação, o histórico e as tentativas falhadas ficam em `privado\` (ver [UTILIZACAO.md](UTILIZACAO.md#onde-ficam-os-ficheiros)).
 

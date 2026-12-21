@@ -7,9 +7,11 @@ from itertools import pairwise
 
 from openpyxl.chart import LineChart, Reference, ScatterChart, Series
 from openpyxl.chart.axis import ChartLines, DateAxis
-from openpyxl.chart.data_source import NumFmt
+from openpyxl.chart.data_source import AxDataSource, NumData, NumDataSource, NumFmt, NumVal
+from openpyxl.chart.label import DataLabel, DataLabelList
 from openpyxl.chart.legend import Legend
 from openpyxl.chart.marker import DataPoint, Marker
+from openpyxl.chart.series import SeriesLabel, XYSeries
 from openpyxl.chart.shapes import GraphicalProperties
 from openpyxl.chart.text import RichText, Text
 from openpyxl.chart.title import Title
@@ -103,6 +105,33 @@ def diario(x: str, valores_ref: str, medias_ref: str, titulo: str, cor: str, val
     ch.y_axis.title = _titulo(unidade, 900, False, COR["suave"])
     _escala_datas(ch.x_axis, inicio, fim)
     return ch
+
+
+def marcar_fases(ch: ScatterChart, fases: list[tuple[str, date]]) -> None:
+    """Linha vertical tracejada no início de cada fase, com o nome no topo. É uma única série de valores fixos
+    (uma só entrada na legenda): dois pontos por fase, e os segmentos entre fases ficam invisíveis. O nome é
+    mostrado pelo formato numérico da etiqueta. A primeira fase só leva nome: começa no eixo."""
+    if len(fases) < 2:
+        return
+    x0, y0, y1 = ch.x_axis.scaling.min, ch.y_axis.scaling.min, ch.y_axis.scaling.max
+    xs = [max(serie_excel(inicio), x0) for _, inicio in fases for _ in range(2)]
+    numeros = lambda valores: NumData(ptCount=len(valores), pt=[NumVal(idx=i, v=str(v)) for i, v in enumerate(valores)])
+    n = len(ch.series)
+    serie = XYSeries(idx=n, order=n, tx=SeriesLabel(v="Início de fase"), xVal=AxDataSource(numLit=numeros(xs)),
+                     yVal=NumDataSource(numLit=numeros([y0, y1] * len(fases))))
+    serie.marker = Marker(symbol="none")
+    serie.graphicalProperties = _linha(COR["suave"], 1.0, "sysDash")
+    serie.smooth = False
+    # O formato de um ponto aplica-se ao segmento que termina nele.
+    for indice in [1, *range(2, len(xs), 2)]:
+        serie.dPt.append(DataPoint(idx=indice, marker=Marker(symbol="none"),
+                                   spPr=GraphicalProperties(ln=LineProperties(noFill=True))))
+    mostrar = {"showSerName": False, "showVal": True, "showCatName": False, "showLegendKey": False,
+               "showPercent": False, "showBubbleSize": False}
+    etiquetas = [DataLabel(idx=2 * i + 1, numFmt='"' + nome.replace('"', "'") + '"', dLblPos="r",
+                           txPr=_texto(900, True), **mostrar) for i, (nome, _) in enumerate(fases)]
+    serie.dLbls = DataLabelList(dLbl=etiquetas, **dict.fromkeys(mostrar, False))
+    ch.series.append(serie)
 
 
 def manual(valores_ref: str, datas_ref: str, valores: list[float | None], datas: list[date], titulo: str, cor: str,

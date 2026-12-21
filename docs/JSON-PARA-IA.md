@@ -1,11 +1,11 @@
-# JSON para IA (esquema 2.1.0)
+# JSON para IA (esquema 2.2.0)
 
 São gerados dois ficheiros em `Excel e JSON/`, sempre em conjunto e a partir dos mesmos cálculos:
 
 | Ficheiro | Para quê | Esquema | Exemplo fictício |
 |---|---|---|---|
-| `dados-zepp-life-ia.json` | **Completo**: todas as leituras e observações. Para análises leitura a leitura, com IA de contexto grande. | [`dados-zepp-life-ia.schema.json`](../schema/dados-zepp-life-ia.schema.json) (2.1.0) | [`exemplo-dados-ia.json`](exemplo/exemplo-dados-ia.json) |
-| `dados-zepp-life-ia-resumo.json` | **Compacto** (cerca de 10 % do tamanho): os mesmos agregados e só as leituras dos últimos 28 dias. Cabe em qualquer IA. | [`dados-zepp-life-ia-resumo.schema.json`](../schema/dados-zepp-life-ia-resumo.schema.json) (1.0.0) | [`exemplo-dados-ia-resumo.json`](exemplo/exemplo-dados-ia-resumo.json) |
+| `dados-zepp-life-ia.json` | **Completo**: todas as leituras e observações. Para análises leitura a leitura, com IA de contexto grande. | [`dados-zepp-life-ia.schema.json`](../schema/dados-zepp-life-ia.schema.json) (2.2.0) | [`exemplo-dados-ia.json`](exemplo/exemplo-dados-ia.json) |
+| `dados-zepp-life-ia-resumo.json` | **Compacto** (cerca de 10 % do tamanho): os mesmos agregados e só as leituras dos últimos 28 dias. Cabe em qualquer IA. | [`dados-zepp-life-ia-resumo.schema.json`](../schema/dados-zepp-life-ia-resumo.schema.json) (1.1.0) | [`exemplo-dados-ia-resumo.json`](exemplo/exemplo-dados-ia-resumo.json) |
 
 Na dúvida, comece pelo compacto: tem tudo o que é preciso para descrever a evolução e a fase atual.
 
@@ -13,15 +13,15 @@ Na dúvida, comece pelo compacto: tem tudo o que é preciso para descrever a evo
 
 | Chave | Conteúdo |
 |---|---|
-| `versao_esquema` | `"2.1.0"` (versionamento semântico; mudanças incompatíveis sobem o número principal). |
+| `versao_esquema` | `"2.2.0"` (versionamento semântico; mudanças incompatíveis sobem o número principal). |
 | `metadados` | Data de geração (UTC), gerador, fuso, início, última medição (local e UTC), nome e SHA-256 do Excel. |
 | `convencoes` | Regras de leitura: datas, percentagens, `null`, notas, agregações, arredondamento. |
 | `protocolo_pesagem` | Como as pesagens são feitas (texto do utilizador). |
-| `contexto` | Data de referência, altura e, se configurados, sexo, ano de nascimento, idade aproximada e objetivo. |
+| `contexto` | Data de referência, altura e, se configurados, sexo, ano de nascimento, idade aproximada, objetivo e fase atual. |
 | `criterios_selecao` | Início, perfil, campos obrigatórios, limites de plausibilidade e contagens reconciliadas. |
 | `dicionario_metricas` | Unidade, significado e origem (`balança`, `aplicação`, `derivada`, `manual`) de cada métrica. |
-| `indicadores` | Por métrica (peso, gordura, músculo, massa gorda, massa magra): média de 7 dias inicial/atual, variação desde o início, última leitura, ritmo (tendência de 28 dias), valor e variação **desde o mínimo do peso**, mínimo e máximo da média de 7 dias. `composicao_da_variacao`: quanto da variação do peso foi massa gorda e massa magra, desde o início e desde o mínimo. Cintura, pescoço e gordura pela fita: primeira, última, mínima e variações. `cintura_altura`. |
-| `fases` | Lista (vazia se não houver fases em `config.json`): datas, dias, leituras, médias de 7 dias inicial e final e variação de peso, gordura, massa gorda e massa magra, kg/semana, cintura. |
+| `indicadores` | Por métrica (peso, gordura, músculo, massa gorda, massa magra): média de 7 dias inicial/atual, variação desde o início, última leitura, ritmo (tendência de 28 dias, sem misturar fases), valor e variação **desde o mínimo do peso**, mínimo e máximo da média de 7 dias. `composicao_da_variacao`: quanto da variação do peso foi massa gorda e massa magra, desde o início e desde o mínimo. Cintura, pescoço e gordura pela fita: primeira, última, mínima e variações. `cintura_altura`. |
+| `fases` | Lista (vazia se não houver fases em `config.json`): estado (`concluida`, `em_curso`, `prevista`), datas, dias, leituras, médias de 7 dias inicial e final e variação de peso, gordura, massa gorda e massa magra, kg/semana, cintura. |
 | `qualidade_dados` | Dias desde a última leitura, dias com leitura, maior intervalo, repesagens, cobertura por métrica, estado das medidas manuais e `leituras_atipicas` (assinaladas, não excluídas) com o critério usado. |
 | `medicoes_corporais` | Uma entrada por leitura aceite, com `id_medicao`, hora local, UTC, desvio e médias móveis de 7 dias. |
 | `pesagens_excluidas` | Leituras desde o início que não entram nas médias, com o motivo. |
@@ -52,8 +52,8 @@ Na dúvida, comece pelo compacto: tem tudo o que é preciso para descrever a evo
 
 ## Versões
 
-- `versao_esquema` é a versão do **formato** do JSON (atualmente 2.1.0; a versão compacta tem numeração própria, 1.0.0). Só muda quando o formato muda; a 2.1.0 do programa, por exemplo, reorganizou o código sem alterar o JSON.
-- `metadados.gerador` indica a versão do **programa** que gerou o ficheiro (ex.: `zepp-life-excel-ia 2.2.0`).
+- `versao_esquema` é a versão do **formato** do JSON (atualmente 2.2.0; a versão compacta tem numeração própria, 1.1.0). Só muda quando o formato muda; a 2.1.0 do programa, por exemplo, reorganizou o código sem alterar o JSON.
+- `metadados.gerador` indica a versão do **programa** que gerou o ficheiro (ex.: `zepp-life-excel-ia 2.3.0`).
 - Mudanças compatíveis (chaves novas) sobem o número intermédio; mudanças incompatíveis sobem o número principal e ficam descritas abaixo e no [CHANGELOG](../CHANGELOG.md).
 
 ## Validar um ficheiro
@@ -69,6 +69,18 @@ Os testes automáticos validam contra o esquema o JSON gerado com dados fictíci
 ## Onde é gerado
 
 `zepp_life_excel_ia/ia_json.py`. As chaves e unidades das métricas vêm do registo único em `metricas.py`; os valores vêm dos cálculos em `resumos.py` (os mesmos que o Excel real confirma).
+
+## Alterações da 2.1.0 para a 2.2.0
+
+| Onde | Alteração |
+|---|---|
+| `contexto.fase_atual` | Nova: nome da fase em curso, ou `null`. |
+| `fases[].estado` | Nova: `concluida`, `em_curso` ou `prevista`. |
+| `fases[].fim`, `fases[].dias` | `null` nas fases previstas; na fase em curso, `fim` é a data de referência. |
+| `fases[].*.media_7d_inicial`, `cintura_cm.primeira` | **Nova definição:** o valor onde a fase anterior acabou. As variações das fases somam a variação total. |
+| `fases[].ritmo_peso_kg_por_semana` | **Nova definição:** declive da regressão de todas as leituras da fase. |
+| `ritmo_por_semana_ultimas_4_semanas` | Não recua além do início da fase da última leitura; mínimo de 10 dias em vez de 14. |
+| `convencoes.fases` | Nova: estas definições, para a IA. |
 
 ## Alterações da 2.0.0 para a 2.1.0
 
