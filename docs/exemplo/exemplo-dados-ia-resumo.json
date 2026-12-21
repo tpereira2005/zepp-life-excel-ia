@@ -1,13 +1,13 @@
 {
- "versao_esquema": "1.0.0",
+ "versao_esquema": "1.1.0",
  "metadados": {
-  "gerado_em_utc": "2026-11-11T22:47:57Z",
-  "gerador": "zepp-life-excel-ia 2.2.0",
+  "gerado_em_utc": "2026-12-21T22:37:52Z",
+  "gerador": "zepp-life-excel-ia 2.3.0",
   "fuso_horario": "Europe/Lisbon",
   "inicio_transformacao": "2026-01-04",
   "ultima_medicao_corporal_local": "2026-06-02T07:02:00",
   "ficheiro_completo": "exemplo-dados-ia.json",
-  "conteudo": "Versão compacta para IA com contexto limitado: indicadores, fases, qualidade dos dados, medidas manuais, resumos semanais e mensais e as leituras individuais dos últimos 28 dias. Todas as leituras e as observações estão no ficheiro completo (esquema 2.1.0).",
+  "conteudo": "Versão compacta para IA com contexto limitado: indicadores, fases, qualidade dos dados, medidas manuais, resumos semanais e mensais e as leituras individuais dos últimos 28 dias. Todas as leituras e as observações estão no ficheiro completo (esquema 2.2.0).",
   "leituras_no_ficheiro_completo": 144,
   "privacidade": "Dados pessoais corporais. Sem credenciais, tokens, email, identificadores de conta ou do dispositivo."
  },
@@ -23,6 +23,7 @@
   "arredondamento": "Valores derivados arredondados a 3 casas decimais; valores medidos mantidos como exportados.",
   "limites": "Composição, idade e pontuação são estimativas da aplicação, não diagnósticos clínicos.",
   "atualidade": "Os valores 'atuais' referem-se à última leitura, não à data de geração: ver qualidade_dados.dias_desde_ultima_leitura.",
+  "fases": "estado: concluida, em_curso (fim = data de referência) ou prevista (sem valores). media_7d_inicial = média de 7 dias na última leitura antes da fase, ou seja, onde a anterior acabou (na primeira fase, média dos primeiros 7 dias); media_7d_final = média de 7 dias na última leitura da fase. As variações das fases somam a variação total. ritmo_peso_kg_por_semana = declive da regressão linear de todas as leituras da fase (null com menos de 8 leituras ou 10 dias). Nos primeiros 7 dias de uma fase as médias ainda incluem dias da anterior.",
   "tabelas": "medidas_manuais, resumos_semanais, resumos_mensais e medicoes_recentes estão em formato tabular: 'colunas' dá a ordem dos valores de cada linha de 'linhas'."
  },
  "protocolo_pesagem": "Ao acordar, depois de ir à casa de banho.",
@@ -32,7 +33,8 @@
   "sexo": "masculino",
   "ano_nascimento": 1990,
   "idade_aproximada_anos": 36,
-  "objetivo": "Perder gordura e depois manter o peso"
+  "objetivo": "Perder gordura e depois manter o peso",
+  "fase_atual": "Manutenção"
  },
  "dicionario_metricas": {
   "peso_kg": {
@@ -102,7 +104,7 @@
   }
  },
  "indicadores": {
-  "descricao": "Média 7 dias inicial = primeiros 7 dias de leituras; atual = últimos 7 dias (até à última leitura). Ritmo = declive da regressão linear das leituras dos últimos 28 dias, por semana (null com menos de 8 leituras ou menos de 14 dias). Mínimo do peso = média de 7 dias mais baixa do peso, a contar do 7.º dia de leituras; media_7d_no_minimo_do_peso é a média de 7 dias de cada métrica nessa data. minimo_media_7d e maximo_media_7d são os extremos da própria métrica (null nas métricas sem média móvel). composicao_da_variacao reparte a variação do peso em massa gorda e massa magra (fracao_massa_gorda é null se o peso variou menos de 0,5 kg).",
+  "descricao": "Média 7 dias inicial = primeiros 7 dias de leituras; atual = últimos 7 dias (até à última leitura). Ritmo = declive da regressão linear das leituras dos últimos 28 dias, sem recuar além do início da fase em que está a última leitura, por semana (null com menos de 8 leituras ou menos de 10 dias). Mínimo do peso = média de 7 dias mais baixa do peso, a contar do 7.º dia de leituras; media_7d_no_minimo_do_peso é a média de 7 dias de cada métrica nessa data. minimo_media_7d e maximo_media_7d são os extremos da própria métrica (null nas métricas sem média móvel). composicao_da_variacao reparte a variação do peso em massa gorda e massa magra (fracao_massa_gorda é null se o peso variou menos de 0,5 kg).",
   "peso_kg": {
    "media_7d_inicial": 83.88,
    "media_7d_atual": 80.021,
@@ -230,32 +232,33 @@
   {
    "nome": "Défice",
    "objetivo": "Perder cerca de 0,5 kg por semana",
+   "estado": "concluida",
    "inicio": "2026-01-04",
    "fim": "2026-04-18",
    "dias": 105,
    "leituras": 101,
    "ultima_leitura_local": "2026-04-18T10:40:00",
    "peso_kg": {
-    "media_7d_inicial": 83.89,
+    "media_7d_inicial": 83.88,
     "media_7d_final": 79.326,
-    "variacao": -4.564
+    "variacao": -4.554
    },
    "gordura_corporal_percentagem": {
-    "media_7d_inicial": 24.983,
+    "media_7d_inicial": 24.957,
     "media_7d_final": 21.738,
-    "variacao": -3.246
+    "variacao": -3.22
    },
    "massa_gorda_kg": {
-    "media_7d_inicial": 20.959,
+    "media_7d_inicial": 20.934,
     "media_7d_final": 17.244,
-    "variacao": -3.715
+    "variacao": -3.69
    },
    "massa_magra_kg": {
-    "media_7d_inicial": 62.931,
+    "media_7d_inicial": 62.946,
     "media_7d_final": 62.082,
-    "variacao": -0.849
+    "variacao": -0.863
    },
-   "ritmo_peso_kg_por_semana": -0.326,
+   "ritmo_peso_kg_por_semana": -0.319,
    "cintura_cm": {
     "primeira": 96.0,
     "ultima": 87.6,
@@ -265,36 +268,37 @@
   {
    "nome": "Manutenção",
    "objetivo": "Estabilizar o peso",
+   "estado": "em_curso",
    "inicio": "2026-04-19",
    "fim": "2026-06-02",
    "dias": 45,
    "leituras": 43,
    "ultima_leitura_local": "2026-06-02T07:02:00",
    "peso_kg": {
-    "media_7d_inicial": 79.477,
+    "media_7d_inicial": 79.326,
     "media_7d_final": 80.021,
-    "variacao": 0.545
+    "variacao": 0.695
    },
    "gordura_corporal_percentagem": {
-    "media_7d_inicial": 21.383,
+    "media_7d_inicial": 21.738,
     "media_7d_final": 21.814,
-    "variacao": 0.431
+    "variacao": 0.077
    },
    "massa_gorda_kg": {
-    "media_7d_inicial": 16.995,
+    "media_7d_inicial": 17.244,
     "media_7d_final": 17.456,
-    "variacao": 0.461
+    "variacao": 0.211
    },
    "massa_magra_kg": {
-    "media_7d_inicial": 62.482,
+    "media_7d_inicial": 62.082,
     "media_7d_final": 62.566,
-    "variacao": 0.084
+    "variacao": 0.484
    },
-   "ritmo_peso_kg_por_semana": 0.1,
+   "ritmo_peso_kg_por_semana": 0.129,
    "cintura_cm": {
-    "primeira": 87.0,
+    "primeira": 87.6,
     "ultima": 84.6,
-    "variacao": -2.4
+    "variacao": -3.0
    }
   }
  ],

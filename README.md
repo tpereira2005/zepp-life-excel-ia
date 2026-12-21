@@ -26,7 +26,7 @@ Acompanha uma transformação corporal a partir das pesagens de uma **Xiaomi Mi 
 |---|---|
 | 📥 **Descarrega** | Todas as pesagens da conta Zepp Life (sessão reutilizada; credenciais cifradas com DPAPI do Windows). |
 | 🧹 **Seleciona** | Só leituras completas do perfil titular, desde a data de início; exclusões ficam listadas com o motivo. |
-| 📊 **Excel nativo** | Painel com indicadores (desde o início **e desde o mínimo**, massa gorda e massa magra, ritmo recente), gráficos com média móvel de 7 dias, resumos semanais e mensais, fases opcionais, medidas manuais editáveis. |
+| 📊 **Excel nativo** | Painel com indicadores (desde o início **e desde o mínimo**, massa gorda e massa magra, ritmo recente), gráficos com média móvel de 7 dias, resumos semanais e mensais, fases opcionais (com a fase atual em destaque e marcadas no gráfico do peso), medidas manuais editáveis. |
 | 🤖 **JSON para IA** | Esquema estável e versionado ([`schema/`](schema/dados-zepp-life-ia.schema.json)), datas ISO com UTC, unidades, dicionário de métricas e convenções explícitas. Vem em duas versões: completa e **compacta** (cerca de 10 % do tamanho). |
 | 🛡️ **Seguro** | Recusa descargas incompletas, prepara tudo numa pasta temporária, confirma cada valor no **Microsoft Excel real** e só depois substitui; as versões anteriores ficam em `privado\historico\`. |
 
@@ -83,7 +83,8 @@ zepp-life-excel-ia\
 - **Semanas** de domingo a sábado em `Europe/Lisbon`; **médias** por leitura; **dias com medição** mostram quantos dias contribuíram.
 - **Variações** entre períodos consecutivos; gordura em pontos percentuais; cintura face à medição anterior disponível.
 - **Última leitura** pelo instante UTC, para não haver ambiguidade na mudança de hora.
-- **Desde o mínimo**: comparação com a média de 7 dias mais baixa do peso; **massa magra** = peso − massa gorda; **ritmo** = tendência dos últimos 28 dias.
+- **Desde o mínimo**: comparação com a média de 7 dias mais baixa do peso; **massa magra** = peso − massa gorda; **ritmo** = tendência dos últimos 28 dias, sem misturar fases.
+- **Fases**: cada uma parte de onde a anterior acabou, por isso as variações somam a variação total.
 - **Leituras atípicas** são assinaladas, nunca excluídas.
 - **Ausências são `null`**, nunca zero. Os tracejados dos gráficos são só visuais — nenhum valor é inventado.
 
@@ -98,7 +99,7 @@ flowchart LR
     V --> C[gerar<br/>zepp_life_excel_ia]
     D[(Excel atual<br/>medidas manuais)] --> C
     C --> E[Excel nativo<br/>openpyxl]
-    C --> F[JSON para IA<br/>completo 2.1.0 + compacto]
+    C --> F[JSON para IA<br/>completo 2.2.0 + compacto]
     E -->|células esperadas| G[Microsoft Excel<br/>COM]
     B -->|tudo validado| H[(Excel e JSON/<br/>privado/historico)]
 ```
@@ -150,13 +151,13 @@ Os testes usam apenas dados fictícios. Com o Excel instalado, um dos testes abr
 | [INSTALACAO.md](docs/INSTALACAO.md) | Instalação, configuração, leitor e primeira autenticação |
 | [UTILIZACAO.md](docs/UTILIZACAO.md) | Atualizações, medidas manuais e folhas do Excel |
 | [DADOS-E-REGRAS.md](docs/DADOS-E-REGRAS.md) | Seleção das leituras, agregações e gráficos |
-| [JSON-PARA-IA.md](docs/JSON-PARA-IA.md) | Estrutura e convenções do JSON 2.1.0 e da versão compacta |
+| [JSON-PARA-IA.md](docs/JSON-PARA-IA.md) | Estrutura e convenções do JSON 2.2.0 e da versão compacta |
 | [ARQUITETURA.md](docs/ARQUITETURA.md) | Módulos, fluxo da atualização e decisões |
 | [RELATORIO-REVISAO.md](docs/RELATORIO-REVISAO.md) | O que mudou nas revisões e como foi verificado |
 | [CHANGELOG.md](CHANGELOG.md) | Registo de versões |
 
 ## Créditos
 
-O leitor em [`leitor/`](leitor/) deriva de [SmartScaleConnect](https://github.com/AlexxIT/SmartScaleConnect) de Alexey Khit (MIT), adaptado para uma exportação só de leitura com segredos por stdin. Este projeto não é afiliado à Xiaomi nem à Zepp Health.
+O leitor em [`leitor/`](leitor/) deriva de [SmartScaleConnect](https://github.com/AlexxIT/SmartScaleConnect) de Alexey Khit (MIT), reduzido a uma exportação só de leitura com segredos por stdin. Este projeto não é afiliado à Xiaomi nem à Zepp Health.
 
 <sub>As estimativas de composição corporal são da aplicação e não constituem diagnóstico clínico.</sub>

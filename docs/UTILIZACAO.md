@@ -13,7 +13,7 @@ O atualizador:
 3. gera o Excel e os dois JSON numa pasta temporária, preservando as medidas manuais do Excel atual;
 4. abre o livro no Microsoft Excel (cópia só de leitura), recalcula e confirma que cada célula com fórmula relevante coincide com os cálculos em Python;
 5. confirma que o hash do Excel coincide com o JSON;
-6. substitui os ficheiros, guarda as versões anteriores em `privado\historico\<data-hora>\` e atualiza a cópia das medidas manuais (`privado\medidas-manuais.csv`);
+6. confirma que o Excel não foi alterado entretanto, substitui os ficheiros, guarda as versões anteriores em `privado\historico\<data-hora>\` e atualiza a cópia das medidas manuais (`privado\medidas-manuais.csv`);
 7. arruma o histórico: ficam todas as cópias dos últimos 30 dias e, das mais antigas, a última de cada mês.
 
 Se algo falhar, nada é substituído (ou é reposto) e a janela indica o motivo e o caminho do registo. Ver [Registos e erros](#registos-e-erros).
@@ -54,6 +54,7 @@ Regras de preservação:
 
 - os valores do Excel têm sempre prioridade sobre o CSV inicial, **incluindo campos apagados de propósito**;
 - a chave é a semana (coluna A); as colunas são lidas pelo nome do cabeçalho, por isso a ordem pode mudar;
+- não edite o Excel enquanto a atualização corre: se o fizer, ela pára e a sua versão fica como está;
 - não mude os nomes das folhas nem dos cabeçalhos de Medidas Manuais;
 - formatação pessoal fora das células amarelas não é preservada (o livro é regenerado);
 - uma semana com cintura ou pescoço tem de ter data; valores fora de 1–300 cm (cintura) ou 1–150 cm (pescoço) são recusados.
@@ -66,9 +67,9 @@ As medidas manuais são os únicos dados que não se podem voltar a descarregar.
 
 | Folha | Conteúdo |
 |---|---|
-| **Painel** | 16 cartões em 4 filas e 5 gráficos (ver abaixo). Desenhado para um monitor largo a 100 %. |
+| **Painel** | 16 cartões em 4 filas (20 em 5 se houver fases) e 5 gráficos (ver abaixo). Desenhado para um monitor largo a 100 %. |
 | **Resumo Mensal** / **Resumo Semanal** | Leituras, dias com medição, período parcial, médias e variações (incluindo massa gorda e massa magra); cintura e pescoço; no semanal, cintura ÷ altura e, se configurado, gordura pela fita. A primeira coluna fica fixa ao deslocar para a direita. |
-| **Fases** *(se definidas em `config.json`)* | Uma linha por fase: médias de 7 dias no início e no fim, variações de peso, gordura, massa gorda, massa magra e cintura, kg/semana e objetivo. |
+| **Fases** *(se definidas em `config.json`)* | Uma linha por fase: estado, médias de 7 dias no início e no fim, variações de peso, gordura, massa gorda, massa magra e cintura, kg/semana e objetivo. |
 | **Medidas Manuais** | Registo semanal editável com variação e estado. |
 | **Medições Corporais** | Todas as leituras aceites, massa gorda, massa magra e médias móveis de 7 dias. Tabela com filtros (três colunas ocultas servem as fórmulas: *Dias até à última*, *Dia* e *Instante UTC*). |
 | **Critérios e Qualidade** | Dicionário de campos, regras, qualidade dos dados, leituras atípicas (assinaladas, não excluídas) e pesagens excluídas com motivo. |
@@ -78,11 +79,14 @@ As medidas manuais são os únicos dados que não se podem voltar a descarregar.
 | Fila | Cartões |
 |---|---|
 | Peso | Último peso · média de 7 dias · **desde o início** · **desde o mínimo** (a nota mostra o valor e a data do mínimo) |
-| Tendência e balança | **Ritmo recente** (tendência dos últimos 28 dias, kg/semana) · gordura (média de 7 dias) · gordura desde o início · músculo (média de 7 dias; a nota mostra a variação desde o início) |
+| Fase atual *(se houver fases)* | Nome, dia da fase e data de início · peso, massa gorda e massa magra **nesta fase**, face ao fim da anterior |
+| Tendência e balança | **Ritmo recente** (tendência dos últimos 28 dias só com leituras da fase, kg/semana; vazio nos primeiros dias de uma fase) · gordura (média de 7 dias) · gordura desde o início · músculo (média de 7 dias; a nota mostra a variação desde o início) |
 | Composição | Massa gorda e massa magra **desde o início** e **desde o mínimo do peso**; a nota diz que percentagem da variação do peso foi gordura |
 | Fita métrica | Última cintura · desde o início · **desde o mínimo** · cintura ÷ altura (ou *gordura pela fita*, se `sexo` for `masculino`) |
 
 "Desde o mínimo" responde à pergunta que "desde o início" esconde: quanto se recuperou desde o ponto mais baixo. Se o peso ainda está a descer, o mínimo é o valor atual e o cartão mostra cerca de zero.
+
+Com duas ou mais fases, o gráfico do peso tem uma linha tracejada no início de cada uma. Nos primeiros 7 dias de uma fase, os valores "nesta fase" ainda são amortecidos: a média de 7 dias inclui dias da anterior.
 
 O subtítulo fica **vermelho** quando a última leitura tem mais de 3 dias: os valores "atuais" referem-se a essa leitura, não ao dia de hoje.
 

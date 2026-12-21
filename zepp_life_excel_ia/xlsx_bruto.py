@@ -12,6 +12,11 @@ from .datas import serie_excel
 
 NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 REL_ID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+class SemValor:
+    """Célula com fórmula mas sem o valor calculado guardado (o livro não foi gravado pelo Excel)."""
+
+
+SEM_VALOR = SemValor()
 ERROS = ("#REF!", "#DIV/0!", "#VALUE!", "#NAME?", "#N/A", "#NUM!", "#NULL!", "#SPILL!", "#CALC!")
 
 
@@ -48,7 +53,10 @@ def ler_livro(caminho: Path, permitir_erros: bool = False) -> dict[str, list[lis
                     endereco, tipo = celula.get("r"), celula.get("t")
                     no = celula.find("s:v", NS)
                     valor = no.text if no is not None else None
-                    if tipo == "s" and valor is not None:
+                    # Um resultado "" gravado pelo Excel tem t="str"; sem esse tipo, a fórmula nunca foi calculada.
+                    if valor is None and tipo != "str" and celula.find("s:f", NS) is not None:
+                        valor = SEM_VALOR
+                    elif tipo == "s" and valor is not None:
                         valor = textos[int(valor)]
                     elif tipo == "inlineStr":
                         valor = "".join(n.text or "" for n in celula.findall(".//s:t", NS))

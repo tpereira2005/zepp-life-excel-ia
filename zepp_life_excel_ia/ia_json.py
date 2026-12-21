@@ -1,4 +1,4 @@
-"""JSON para análise por IA (esquema 2.1.0) e a sua versão compacta. Fotografia da atualização, sem
+"""JSON para análise por IA (esquema 2.2.0) e a sua versão compacta. Fotografia da atualização, sem
 credenciais nem identificadores."""
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from .metricas import (
 )
 from .resumos import Calculos, Composicao, Extremo, Indicador, IndicadorManual, Periodo, ResumoFase
 
-VERSAO_ESQUEMA = "2.1.0"
-VERSAO_ESQUEMA_RESUMO = "1.0.0"
+VERSAO_ESQUEMA = "2.2.0"
+VERSAO_ESQUEMA_RESUMO = "1.1.0"
 CASAS = 3  # arredondamento dos valores derivados (médias, variações)
 DIAS_RECENTES = 28  # leituras individuais incluídas na versão compacta
 # Colunas das leituras recentes na versão compacta (o resto está no ficheiro completo).
@@ -114,8 +114,8 @@ def _composicao(c: Composicao | None) -> dict | None:
 
 def _fase(f: ResumoFase) -> dict:
     chave = lambda campo: POR_CAMPO[campo].chave
-    saida = {"nome": f.nome, "objetivo": f.objetivo, "inicio": _iso(f.inicio), "fim": _iso(f.fim), "dias": f.dias,
-             "leituras": f.leituras, "ultima_leitura_local": _iso(f.ultima_leitura)}
+    saida = {"nome": f.nome, "objetivo": f.objetivo, "estado": f.estado, "inicio": _iso(f.inicio),
+             "fim": _iso(f.fim), "dias": f.dias, "leituras": f.leituras, "ultima_leitura_local": _iso(f.ultima_leitura)}
     for campo in f.inicial:
         saida[chave(campo)] = {"media_7d_inicial": _r(f.inicial[campo]), "media_7d_final": _r(f.final[campo]),
                                "variacao": _r(f.variacao(campo))}
@@ -129,7 +129,7 @@ def _contexto(calc: Calculos, hoje: date) -> dict:
     return {"data_referencia": _iso(hoje), "altura_cm": calc.altura_cm, "sexo": cfg.sexo,
             "ano_nascimento": cfg.ano_nascimento,
             "idade_aproximada_anos": hoje.year - cfg.ano_nascimento if cfg.ano_nascimento else None,
-            "objetivo": cfg.objetivo}
+            "objetivo": cfg.objetivo, "fase_atual": calc.fase_atual.nome if calc.fase_atual else None}
 
 
 def _qualidade(calc: Calculos) -> dict:
@@ -217,6 +217,13 @@ def construir(calc: Calculos, caminho_excel: Path, gerado_em: datetime) -> dict:
             "limites": "Composição, idade e pontuação são estimativas da aplicação, não diagnósticos clínicos.",
             "atualidade": "Os valores 'atuais' referem-se à última leitura, não à data de geração: ver "
                           "qualidade_dados.dias_desde_ultima_leitura.",
+            "fases": "estado: concluida, em_curso (fim = data de referência) ou prevista (sem valores). media_7d_inicial = "
+                     "média de 7 dias na última leitura antes da fase, ou seja, onde a anterior acabou (na primeira fase, "
+                     "média dos primeiros 7 dias); media_7d_final = média de 7 dias na última leitura da fase. As variações "
+                     "das fases somam a variação total. ritmo_peso_kg_por_semana = declive da regressão linear de todas as "
+                     f"leituras da fase (null com menos de {metricas.RITMO_MINIMO_LEITURAS} leituras ou "
+                     f"{metricas.RITMO_MINIMO_DIAS} dias). Nos primeiros 7 dias de uma fase as médias ainda incluem dias "
+                     "da anterior.",
         },
         "protocolo_pesagem": cfg.protocolo_pesagem or None,
         "contexto": _contexto(calc, hoje),
@@ -235,8 +242,9 @@ def construir(calc: Calculos, caminho_excel: Path, gerado_em: datetime) -> dict:
         "indicadores": {
             "descricao": "Média 7 dias inicial = primeiros 7 dias de leituras; atual = últimos 7 dias (até à última "
                          f"leitura). Ritmo = declive da regressão linear das leituras dos últimos {metricas.RITMO_DIAS} "
-                         f"dias, por semana (null com menos de {metricas.RITMO_MINIMO_LEITURAS} leituras ou menos de "
-                         f"{metricas.RITMO_MINIMO_AMPLITUDE_DIAS} dias). Mínimo do peso = média de 7 dias mais baixa "
+                         "dias, sem recuar além do início da fase em que está a última leitura, por semana (null com "
+                         f"menos de {metricas.RITMO_MINIMO_LEITURAS} leituras ou menos de {metricas.RITMO_MINIMO_DIAS} dias). "
+                         "Mínimo do peso = média de 7 dias mais baixa "
                          "do peso, a contar do 7.º dia de leituras; media_7d_no_minimo_do_peso é a média de 7 dias "
                          "de cada métrica nessa data. minimo_media_7d e maximo_media_7d são os extremos da própria "
                          "métrica (null nas métricas sem média móvel). composicao_da_variacao reparte a variação do "

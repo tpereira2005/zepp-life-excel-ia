@@ -17,7 +17,7 @@ const paramsZeppLife = "_json=true&" +
 	"response_type=code"
 
 func (c *Client) Login(username, password string) error {
-	client := xiaomi.NewClient("")
+	client := xiaomi.NewClient()
 	code, err := client.OAuth2(paramsZeppLife, username, password)
 	if err != nil {
 		return err
@@ -99,21 +99,9 @@ func (c *Client) LoginWithCode(code string) error {
 	return nil
 }
 
-type CodeClient struct {
-	*Client
-}
-
-func NewCodeClient() *CodeClient {
-	return &CodeClient{Client: NewClient()}
-}
-
-func (c *CodeClient) Login(_ string, code string) error {
-	return c.Client.LoginWithCode(code)
-}
-
 func (c *Client) LoginWithToken(token string) error {
 	c.userID, c.appToken, _ = strings.Cut(token, ":")
-	return c.GetFamilyMembers()
+	return c.checkToken()
 }
 
 func (c *Client) Token() string {

@@ -78,22 +78,33 @@ function Invoke-Leitor($pedido) {
     $info.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
     $processo = New-Object Diagnostics.Process
     $processo.StartInfo = $info
+    # O .NET escreve no stdin com a codificação da consola: em UTF-8 acrescenta um BOM que o leitor recusa, e
+    # em CP850 estraga os acentos da palavra-passe. Usar UTF-8 sem BOM ao arrancar e enviar os bytes diretamente.
+    $codificacaoEntrada = $null
+    try { $codificacaoEntrada = [Console]::InputEncoding; [Console]::InputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
     try {
         [void]$processo.Start()
         $saida = $processo.StandardOutput.ReadToEndAsync()
         $erro = $processo.StandardError.ReadToEndAsync()
         # Os segredos seguem por stdin; nunca por argumentos, ficheiros ou registos.
-        $processo.StandardInput.WriteLine(($pedido | ConvertTo-Json -Compress))
+        $bytes = [Text.UTF8Encoding]::new($false).GetBytes(($pedido | ConvertTo-Json -Compress) + "`n")
+        $processo.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $processo.StandardInput.BaseStream.Flush()
+        [Array]::Clear($bytes, 0, $bytes.Length)
         $processo.StandardInput.Close()
         if (-not $processo.WaitForExit(300000)) { $processo.Kill(); throw 'A Zepp demorou demasiado a responder. Tente mais tarde.' }
         return @{ Codigo = $processo.ExitCode; Saida = $saida.Result; Erro = $erro.Result }
-    } finally { $processo.Dispose() }
+    } finally {
+        $processo.Dispose()
+        if ($null -ne $codificacaoEntrada) { try { [Console]::InputEncoding = $codificacaoEntrada } catch { } }
+    }
 }
 function Concluir-Verificacao($res) {
     $m = [regex]::Match($res.Erro, 'XIAOMI_VERIFICATION_URL=(https://\S+)')
     if (-not $m.Success) { return $res }
     $uri = [uri]$m.Groups[1].Value
     if ($uri.Host -ne 'account.xiaomi.com') { throw 'Endereço de verificação inesperado.' }
+    if ($SemPausa) { throw 'A Xiaomi pede uma verificação no navegador. Execute ATUALIZAR-EXCEL.cmd e siga as instruções.' }
     $html = Join-Path $stage 'verificacao.html'
     $codificado = [Net.WebUtility]::HtmlEncode($uri.AbsoluteUri)
     [IO.File]::WriteAllText($html, '<meta charset="utf-8"><a id="go" href="' + $codificado + '">Continuar na Xiaomi</a><script>document.getElementById("go").click()</script>', [Text.UTF8Encoding]::new($false))
@@ -103,7 +114,9 @@ function Concluir-Verificacao($res) {
     Write-Host 'Conclua a verificação Xiaomi no navegador.' -ForegroundColor Yellow
     Write-Host 'Na página final (mesmo com erro 404), copie o endereço com Ctrl+L e Ctrl+C.'
     [void](Read-Host 'Regresse aqui e prima Enter')
-    $regresso = [uri](Get-Clipboard -Raw).Trim()
+    $copiado = "$(Get-Clipboard -Raw)".Trim()
+    if ($copiado -notmatch '^https://') { throw 'Não há nenhum endereço copiado. Repita e, na página final, copie o endereço completo com Ctrl+L e Ctrl+C.' }
+    $regresso = [uri]$copiado
     if ($regresso.Scheme -ne 'https' -or $regresso.Host -ne 'api-mifit-cn.huami.com') { throw 'O endereço copiado não corresponde ao regresso da Xiaomi.' }
     $codigo = [regex]::Match($regresso.Query, '(?:^|[?&])code=([^&]+)')
     if (-not $codigo.Success) { throw 'Falta o código de autorização no endereço copiado.' }
@@ -143,6 +156,7 @@ function Invoke-Python([string[]]$argumentos, [string]$registo, [string]$falha, 
 # O executável do leitor recebe a palavra-passe: confirmar que é o mesmo da primeira utilização.
 # O hash fica em <leitor>.sha256; se o leitor for substituído de propósito, apaga-se esse ficheiro.
 function Confirmar-Leitor {
+    $publicado = Join-Path $raiz 'leitor\zepp-reader.exe.sha256'
     $hash = (Get-FileHash -LiteralPath $Leitor -Algorithm SHA256).Hash.ToLowerInvariant()
     $registado = $Leitor + '.sha256'
     if (Test-Path -LiteralPath $registado) {
@@ -153,8 +167,19 @@ function Confirmar-Leitor {
         }
     } else {
         [IO.File]::WriteAllText($registado, $hash + "`r`n", [Text.UTF8Encoding]::new($false))
-        Write-Host "Leitor Zepp registado (SHA-256 $hash). Compare com o valor publicado: docs/INSTALACAO.md."
+        Write-Host "Leitor Zepp registado (SHA-256 $hash)."
     }
+    if (Test-Path -LiteralPath $publicado) {
+        $oficial = ((Get-Content -LiteralPath $publicado -TotalCount 1) -split '\s+')[0].Trim().ToLowerInvariant()
+        if ($oficial -ne $hash) {
+            Write-Host 'Aviso: o leitor não é o compilado pelo CI a partir deste repositório. Para o trocar: docs/INSTALACAO.md.' -ForegroundColor Yellow
+        }
+    }
+}
+function Get-HashOuVazio([string]$caminho) {
+    if (-not (Test-Path -LiteralPath $caminho)) { return '' }
+    try { return (Get-FileHash -LiteralPath $caminho -Algorithm SHA256).Hash }
+    catch { throw 'O Excel foi aberto durante a atualização. Nada foi substituído. Guarde, feche o Excel e repita.' }
 }
 # Mantém todas as cópias dos últimos $dias dias; das anteriores, só a mais recente de cada mês.
 function Limpar-Historico([string]$pasta, [int]$dias) {
@@ -247,6 +272,13 @@ try {
                 ' Os dados anteriores foram preservados. Se mudou a palavra-passe, execute ESQUECER-CONTA.cmd.')
         }
         $resposta = $resultado.Saida | ConvertFrom-Json
+        # Guardar já a sessão: é válida mesmo que a descarga venha a ser recusada mais abaixo.
+        Guardar-Privado (ConvertTo-SecureString -String $resposta.token -AsPlainText -Force) $sessaoPath
+        if ($null -ne $credencial -and $guardarSenha) {
+            $pacote = @{ Account = $credencial.UserName; Password = $credencial.GetNetworkCredential().Password } | ConvertTo-Json -Compress
+            Guardar-Privado (ConvertTo-SecureString $pacote -AsPlainText -Force) $contaPath
+            $pacote = $null
+        }
         $dados = @($resposta.weights)
         [IO.File]::WriteAllText($novoJson, (ConvertTo-Json -InputObject $dados -Depth 10), [Text.UTF8Encoding]::new($false))
         # Vazia, inválida, com duplicados ou com pesagens anteriores em falta (por instante UTC) -> recusada.
@@ -266,12 +298,6 @@ try {
             Invoke-Python ($validar + '--permitir-remocoes') (Join-Path $stage 'validacao-2.log') 'Exportação recusada:'
         }
         $dados | Export-Csv -LiteralPath $novoCsv -NoTypeInformation -Encoding UTF8 -Delimiter ';'
-        Guardar-Privado (ConvertTo-SecureString -String $resposta.token -AsPlainText -Force) $sessaoPath
-        if ($null -ne $credencial -and $guardarSenha) {
-            $pacote = @{ Account = $credencial.UserName; Password = $credencial.GetNetworkCredential().Password } | ConvertTo-Json -Compress
-            Guardar-Privado (ConvertTo-SecureString $pacote -AsPlainText -Force) $contaPath
-            $pacote = $null
-        }
         Write-Host "Exportação recebida: $($dados.Count) pesagens." -ForegroundColor Cyan
     } else {
         if (-not (Test-Path -LiteralPath $exportJson)) { throw 'Ainda não existe exportação local. Execute ATUALIZAR-EXCEL.cmd.' }
@@ -279,6 +305,8 @@ try {
     }
 
     Write-Host 'A gerar o Excel e o JSON e a preservar as medidas manuais...' -ForegroundColor Cyan
+    # As medidas manuais são lidas daqui: se o livro mudar até à substituição, essas edições perdiam-se.
+    $hashLivroLido = Get-HashOuVazio $livroPath
     $argumentos = @('gerar', '--origem', $novoJson, '--existente', $livroPath, '--excel', $novoLivro,
         '--json', $novoIa, '--config', $Config, '--json-resumo', $novoResumo,
         '--copia-manuais', $copiaManuaisPath, '--guardar-copia-manuais', $novaCopiaManuais)
@@ -291,6 +319,9 @@ try {
     $ia = Get-Content -LiteralPath $novoIa -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($ia.metadados.sha256_excel -ne (Get-FileHash -LiteralPath $novoLivro -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'O Excel e o JSON não correspondem (hash diferente).' }
 
+    if ((Get-HashOuVazio $livroPath) -ne $hashLivroLido) {
+        throw 'O Excel foi alterado durante a atualização. Nada foi substituído e as suas alterações estão intactas. Feche o Excel e repita.'
+    }
     $pares = @(@($novoLivro, $livroPath), @($novoIa, $iaPath), @($novoResumo, $resumoPath), @($novaCopiaManuais, $copiaManuaisPath))
     if (-not $SoExcel) { $pares = @(@($novoJson, $exportJson), @($novoCsv, $exportCsv)) + $pares }
     $copias = Join-Path $PastaDados ('historico\' + (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss-fff'))
@@ -303,7 +334,9 @@ try {
     }
     if (@(Get-ChildItem -LiteralPath $copias).Count -eq 0) { [IO.Directory]::Delete($copias) }
     $sucesso = $true
-    Limpar-Historico (Join-Path $PastaDados 'historico') $ManterHistoricoDias
+    # A atualização já está feita: um problema na arrumação do histórico não pode desfazê-la.
+    try { Limpar-Historico (Join-Path $PastaDados 'historico') $ManterHistoricoDias }
+    catch { Write-Host ('Aviso: não foi possível arrumar o histórico: ' + $_.Exception.Message) -ForegroundColor Yellow }
     Write-Host 'Atualização concluída. Excel e JSON para IA validados; versões anteriores guardadas em privado\historico.' -ForegroundColor Green
     Write-Host $livroPath
     Write-Host $iaPath

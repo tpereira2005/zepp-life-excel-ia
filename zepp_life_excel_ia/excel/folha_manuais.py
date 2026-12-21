@@ -50,7 +50,7 @@ def construir(ws, calc: Calculos, esperados: list[Esperado]) -> FolhaManuais:
         ws[f"{DATA}{r}"] = s.data
         ws[f"{CINTURA}{r}"] = s.cintura
         ws[f"{PESCOCO}{r}"] = s.pescoco
-        ws[f"{NOTAS}{r}"] = s.notas
+        estilos.texto(ws[f"{NOTAS}{r}"], s.notas)
         # Variação = cintura menos a medição anterior disponível (pela data de medição).
         ws[f"{VARIACAO}{r}"] = (
             f'=IF(OR({CINTURA}{r}="",COUNTIFS({datas},"<"&{DATA}{r},{cinturas},">0")=0),"",'

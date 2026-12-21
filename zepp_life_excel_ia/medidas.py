@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .datas import data_de_serie
-from .xlsx_bruto import ler_livro
+from .xlsx_bruto import SEM_VALOR, ler_livro
 
 FOLHA = "Medidas Manuais"
 CABECALHOS = ["Semana", "Data da medição", "Cintura (cm)", "Variação da cintura (cm)",
@@ -120,7 +120,13 @@ def ler_existentes(caminho: Path) -> dict[date, Semana]:
         inicio = inicio_do_rotulo(texto)
         if inicio in semanas:
             raise ValueError(f"Semana duplicada nas medidas manuais: {texto}")
+        for nome in obrigatorios:
+            if valor(nome) is SEM_VALOR:
+                raise ValueError(f"A célula '{nome}' da semana {texto} tem uma fórmula sem resultado guardado. Abra o "
+                                 "livro no Excel, escreva o valor (ou o texto) sem '=' no início, guarde e feche.")
         notas = valor("Observações")
+        if isinstance(notas, float):
+            notas = f"{notas:.15g}".replace(".", ",")      # número escrito como observação: 5 e não "5.0"
         semanas[inicio] = Semana(
             inicio=inicio,
             data=_data(valor("Data da medição"), texto),

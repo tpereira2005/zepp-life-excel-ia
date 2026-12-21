@@ -5,7 +5,7 @@ Dados **inventados** e determinísticos (gerados por `zepp_life_excel_ia/sinteti
 | Ficheiro | O que é |
 |---|---|
 | [`exemplo-transformacao.xlsx`](exemplo-transformacao.xlsx) | O livro Excel gerado: Painel, resumos, fases, medidas manuais, medições e critérios. |
-| [`exemplo-dados-ia.json`](exemplo-dados-ia.json) | O JSON para IA correspondente (esquema 2.1.0). |
+| [`exemplo-dados-ia.json`](exemplo-dados-ia.json) | O JSON para IA correspondente (esquema 2.2.0). |
 | [`exemplo-dados-ia-resumo.json`](exemplo-dados-ia-resumo.json) | A versão compacta do JSON (agregados e leituras dos últimos 28 dias). |
 | [`exemplo-config.json`](exemplo-config.json) | A configuração usada, com as opções `sexo`, `ano_nascimento`, `objetivo` e `fases`. |
 | [`exemplo-exportacao-zepp.json`](exemplo-exportacao-zepp.json) | A exportação de onde partiu, no formato devolvido pelo leitor Zepp. |
@@ -27,7 +27,7 @@ O exemplo cobre 150 dias e 20 semanas de medidas, com:
 Com o Microsoft Excel instalado, o exemplo é confirmado no Excel real. As imagens do README capturam-se a partir do PowerShell:
 
 ```powershell
-.\scripts\capturar-folhas.ps1 -Livro docs\exemplo\exemplo-transformacao.xlsx -Pasta docs\imagens -Intervalos @('Painel!A1:Q46','Painel!A47:Q104','Resumo Semanal!A1:Y14','Medidas Manuais!A1:G14','Fases!A1:S7')
+.\scripts\capturar-folhas.ps1 -Livro docs\exemplo\exemplo-transformacao.xlsx -Pasta docs\imagens -Intervalos @('Painel!A1:Q52','Painel!A53:Q110','Resumo Semanal!A1:Y14','Medidas Manuais!A1:G14','Fases!A1:T7')
 ```
 
 Como os dados do exemplo acabam em junho de 2026, o Painel mostra o aviso vermelho de leituras em atraso. Para as imagens do README, o Painel foi capturado a partir de uma cópia temporária com a célula auxiliar `Painel!S6` (dias desde a última leitura) posta a 0.

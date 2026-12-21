@@ -15,7 +15,7 @@ from ..medidas import FOLHA as FOLHA_MANUAL
 from ..resumos import Calculos
 from ..verificacao import Esperado
 from . import folha_criterios, folha_fases, folha_manuais, folha_medicoes, folha_painel, folha_resumos
-from .estilos import COR, ignorar_avisos_de_formula
+from .estilos import COR, completar_xml
 
 FOLHAS = ["Painel", "Resumo Mensal", "Resumo Semanal", FOLHA_MANUAL, folha_medicoes.NOME, "Critérios e Qualidade"]
 
@@ -48,14 +48,15 @@ def construir(caminho: Path, calc: Calculos, gerado_em: datetime) -> list[Espera
     colunas_semanal = folha_resumos.construir(semanal, calc.semanais, True, calc.cfg, folha_m, folha_mm, atualizado,
                                               esperados, calc.altura_cm)
     folha_resumos.construir(mensal, calc.mensais, False, calc.cfg, folha_m, folha_mm, atualizado, esperados)
+    celulas_fases = {}
     if calc.fases:
-        folha_fases.construir(wb[folha_fases.NOME], calc.fases, folha_m, folha_mm, atualizado, esperados)
-    folha_painel.construir(painel, calc, folha_m, folha_mm, colunas_semanal, inicio_txt, atualizado, esperados)
+        celulas_fases = folha_fases.construir(wb[folha_fases.NOME], calc.fases, folha_m, folha_mm, atualizado, esperados)
+    folha_painel.construir(painel, calc, folha_m, folha_mm, colunas_semanal, celulas_fases, inicio_txt, atualizado, esperados)
     folha_criterios.construir(criterios, calc, atualizado)
 
     painel.sheet_properties.tabColor = COR["azul"]
     manual.sheet_properties.tabColor = "F2C744"
     wb.active = 0
     wb.save(caminho)
-    ignorar_avisos_de_formula(caminho)
+    completar_xml(caminho)
     return esperados

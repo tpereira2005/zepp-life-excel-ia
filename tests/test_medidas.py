@@ -2,9 +2,9 @@ from datetime import date
 from itertools import pairwise
 
 import pytest
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
-from zepp_life_excel_ia import medidas
+from zepp_life_excel_ia import gerar, medidas
 from zepp_life_excel_ia.medidas import Semana, combinar, domingo, leituras_das_notas, ler_csv, ler_existentes, rotulo
 
 
@@ -115,3 +115,31 @@ def test_estado():
     assert Semana(d, d, 90, None, None).estado == "incompleta"
     assert Semana(d, d, None, None, "Sem medição: férias").estado == "sem_medicao"
     assert Semana(d, d, None, None, None).estado == "por_preencher"
+
+
+@pytest.mark.parametrize("nota", ["=férias, voltei com 2 kg", "#N/A", "+1 cm", "linha 1\nlinha 2", "  espaços  "])
+def test_observacoes_sobrevivem_tal_como_estao(projeto, nota):
+    """Uma nota que começa por '=' era gravada como fórmula e perdia-se na atualização seguinte."""
+    def gerar_livro(nome, existente=None):
+        gerar.gerar(projeto["origem"], projeto["pasta"] / f"{nome}.xlsx", projeto["pasta"] / f"{nome}.json",
+                    config=projeto["config"], hoje=date(2026, 5, 2), existente=existente, verificar_excel=False)
+        return projeto["pasta"] / f"{nome}.xlsx"
+    livro = gerar_livro("v1")
+    wb = load_workbook(livro)
+    celula = wb[medidas.FOLHA]["G5"]
+    celula.value, celula.data_type = nota, "s"
+    wb.save(livro)
+    segundo = gerar_livro("v2", livro)
+    terceiro = gerar_livro("v3", segundo)
+    assert ler_existentes(terceiro)[date(2026, 1, 11)].notas == nota
+
+
+def test_formula_sem_resultado_guardado_e_recusada(projeto):
+    livro = projeto["pasta"] / "v1.xlsx"
+    gerar.gerar(projeto["origem"], livro, projeto["pasta"] / "v1.json", config=projeto["config"], hoje=date(2026, 5, 2),
+                verificar_excel=False)
+    wb = load_workbook(livro)
+    wb[medidas.FOLHA]["C5"] = "=AVERAGE(90,91,92)"       # gravado sem passar pelo Excel: não há valor para ler
+    wb.save(livro)
+    with pytest.raises(ValueError, match="fórmula sem resultado"):
+        ler_existentes(livro)

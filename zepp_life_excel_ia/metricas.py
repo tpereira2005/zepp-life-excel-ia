@@ -125,7 +125,9 @@ ATIPICA_MINIMO_VIZINHAS = 4
 ATIPICA_ABSOLUTA = {"Weight": 1.5, "BodyFat": 1.5}       # kg e pontos percentuais
 ATIPICA_RELATIVA = {"Impedance": 0.20}                   # fração da mediana
 
-# Ritmo recente: declive da regressão linear das leituras dos últimos 28 dias.
+# Ritmo recente: declive da regressão linear das leituras dos últimos 28 dias, sem sair da fase em que
+# está a última leitura. O ritmo de cada fase usa todas as leituras da fase. Com menos dias do que o
+# mínimo, a variação diária do peso (água, digestão) esconderia a tendência.
 RITMO_DIAS = 28
 RITMO_MINIMO_LEITURAS = 8
-RITMO_MINIMO_AMPLITUDE_DIAS = 14
+RITMO_MINIMO_DIAS = 10        # dias de calendário, da primeira à última leitura usadas

@@ -43,6 +43,15 @@ def titulo(ws, texto: str, ultima_coluna: int, subtitulo: str | None = None, col
     ws.row_dimensions[2].height = 20
 
 
+def texto(celula, valor: str | None) -> None:
+    """Escreve texto do utilizador tal como está. O openpyxl trataria "=…" como fórmula e "#N/A" como erro,
+    e o texto perdia-se; quotePrefix mantém-no como texto quando a célula é editada no Excel."""
+    celula.value = valor
+    if isinstance(valor, str) and celula.data_type != "s":
+        celula.data_type = "s"
+        celula.quotePrefix = True
+
+
 def cabecalho(ws, linha: int, nomes: list[str], grupos: dict[str, str] | None = None) -> None:
     """grupos: cabeçalho -> cor de fundo (hex) para destacar grupos de colunas."""
     for i, nome in enumerate(nomes, start=1):
@@ -123,8 +132,10 @@ def intervalo(folha: str, coluna: str, primeira: int, ultima: int) -> str:
     return f"'{folha}'!${coluna}${primeira}:${coluna}${ultima}"
 
 
-def ignorar_avisos_de_formula(caminho: Path) -> None:
-    """O openpyxl não escreve <ignoredErrors>. Sem isto, o Excel marca com triângulos verdes fórmulas
+def completar_xml(caminho: Path) -> None:
+    """Acrescenta ao livro gravado o que o openpyxl não escreve.
+
+    <ignoredErrors>: sem isto, o Excel marca com triângulos verdes fórmulas
     'inconsistentes' que são intencionais (cada coluna de resumo lê uma métrica diferente)."""
     marca = ('<ignoredErrors><ignoredError sqref="A1:Z3000" formula="1" formulaRange="1" '
              'numberStoredAsText="1"/></ignoredErrors>')
@@ -138,5 +149,8 @@ def ignorar_avisos_de_formula(caminho: Path) -> None:
                 m = re.search(r"<(?:drawing|legacyDrawing|tableParts|extLst)\b|</worksheet>", texto)
                 texto = texto[:m.start()] + marca + texto[m.start():]
                 dados = texto.encode("utf-8")
+            elif re.fullmatch(r"xl/charts/chart\d+\.xml", info.filename):
+                # Formato numérico das etiquetas (nomes das fases): sem sourceLinked="0" o Excel ignora-o.
+                dados = re.sub(rb'(<numFmt formatCode="[^"]*") ?/>', rb'\1 sourceLinked="0" />', dados)
             destino.writestr(info, dados)
     os.replace(temporario, caminho)
